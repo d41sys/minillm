@@ -1,0 +1,331 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="minigpt-matrix-title minigpt-matrix-desc" id="minigpt-matrix-root">
+<title id="minigpt-matrix-title">minigpt Lab x Technique training pipeline matrix</title>
+<desc id="minigpt-matrix-desc">Unified four-stage training pipeline (Pretrain, Stage 2a QSA indexer KL distillation, Stage 2b sparse adaptation and KV or weight QAT, and Stage 3 post-training RL and OPD) driven by a declarative Lab x Technique matrix covering 25 SOTA presets, showing the eight frontier flagships across 18 selectable techniques.</desc>
+<defs>
+<style>
+#minigpt-matrix-root .n { fill: #1f2328; font-size: 12px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; text-anchor: middle; }
+#minigpt-matrix-root .nl { fill: #1f2328; font-size: 10px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }
+#minigpt-matrix-root .s { fill: #59636e; font-size: 9px; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; text-anchor: middle; }
+#minigpt-matrix-root .sl { fill: #59636e; font-size: 9px; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; }
+#minigpt-matrix-root .cap { fill: #59636e; font-size: 8px; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.12em; }
+#minigpt-matrix-root .th { fill: #1f2328; font-size: 9.5px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; text-anchor: middle; }
+#minigpt-matrix-root .cell-on { fill: #0969da; font-size: 9px; font-weight: 600; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; text-anchor: middle; }
+#minigpt-matrix-root .cell-std { fill: #1f2328; font-size: 9px; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; text-anchor: middle; }
+#minigpt-matrix-root .cell-off { fill: #59636e; fill-opacity: 0.55; font-size: 10px; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; text-anchor: middle; }
+#minigpt-matrix-root .leg { fill: #59636e; font-size: 9px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }
+#minigpt-matrix-root .stage { fill: #ffffff; stroke: #1f2328; stroke-width: 1; }
+#minigpt-matrix-root .opt { fill: #0969da; fill-opacity: 0.06; stroke: #0969da; stroke-width: 1; stroke-dasharray: 4 3; }
+#minigpt-matrix-root .acc { fill: #0969da; fill-opacity: 0.08; stroke: #0969da; stroke-width: 1; }
+#minigpt-matrix-root .hdr { fill: #1f2328; fill-opacity: 0.04; }
+#minigpt-matrix-root .pill { fill: #0969da; fill-opacity: 0.10; stroke: #0969da; stroke-opacity: 0.35; stroke-width: 0.7; }
+#minigpt-matrix-root .frame { fill: #ffffff; stroke: #1f2328; stroke-width: 1; }
+#minigpt-matrix-root .rule { stroke: #1f2328; stroke-opacity: 0.10; stroke-width: 0.8; }
+#minigpt-matrix-root .catrule { stroke: #1f2328; stroke-opacity: 0.22; stroke-width: 1; }
+#minigpt-matrix-root .a { fill: none; stroke: #59636e; stroke-width: 1.2; marker-end: url(#minigpt-matrix-arrow); }
+#minigpt-matrix-root .aa { fill: none; stroke: #0969da; stroke-width: 1.2; marker-end: url(#minigpt-matrix-arrow-accent); }
+</style>
+<marker id="minigpt-matrix-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#59636e"/></marker>
+<marker id="minigpt-matrix-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0969da"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text class="cap" x="40" y="30">UNIFIED MULTI-STAGE RUNNER · MINIGPT PIPELINE RUN --PRESET &lt;LAB&gt; [--TICK ...] [--UNTICK ...]</text>
+<path class="a" d="M 236,76 L 268,76"/>
+<path class="aa" d="M 464,76 L 496,76"/>
+<path class="aa" d="M 692,76 L 724,76"/>
+<path class="a" d="M 138,106 V 118 Q 138,124 146,124 H 814 Q 822,124 822,118 V 106"/>
+<rect x="386" y="117" width="188" height="13" rx="2" fill="#ffffff"/>
+<text class="cap" x="480" y="126" text-anchor="middle">SKIP IF NO MID-TRAIN TICKED</text>
+<rect class="stage" x="40" y="46" width="196" height="60" rx="6"/>
+<text class="n" x="138" y="72">Stage 1 · Pretrain</text>
+<text class="s" x="138" y="90">Muon/AdamW · WSD/cosine</text>
+<rect class="opt" x="268" y="46" width="196" height="60" rx="6"/>
+<text class="n" x="366" y="72">Stage 2a · QSA Distill</text>
+<text class="s" x="366" y="90">frozen KL indexer (if ticked)</text>
+<rect class="opt" x="496" y="46" width="196" height="60" rx="6"/>
+<text class="n" x="594" y="72">Stage 2b · Mid-Train</text>
+<text class="s" x="594" y="90">sparse + NVFP4/int4 QAT</text>
+<rect class="acc" x="724" y="46" width="196" height="60" rx="6"/>
+<text class="n" x="822" y="72">Stage 3 · Post-Train</text>
+<text class="s" x="822" y="90">SFT · GSPO/DAPO/GRPO/CAI · OPD</text>
+<text class="cap" x="40" y="166">FRONTIER LAB × TECHNIQUE MATRIX (8 SHOWN · 25 TOTAL IN LAB_MATRIX ACROSS CHINESE, WESTERN &amp; RESEARCH)</text>
+<rect class="frame" x="40" y="176" width="880" height="442" rx="6"/>
+<rect class="hdr" x="40" y="176" width="880" height="28" rx="6"/>
+<rect class="hdr" x="40" y="198" width="880" height="6"/>
+<text class="cap" x="50" y="194">STAGE</text>
+<text class="cap" x="144" y="194">TECHNIQUE</text>
+<text class="th" x="320" y="194">qwen4</text>
+<text class="th" x="400" y="194">deepseek_v4</text>
+<text class="th" x="480" y="194">kimi_k3</text>
+<text class="th" x="560" y="194">glm5</text>
+<text class="th" x="640" y="194">gemma4</text>
+<text class="th" x="720" y="194">llama4</text>
+<text class="th" x="800" y="194">gpt_oss</text>
+<text class="th" x="880" y="194">claude_cai</text>
+<line class="rule" x1="136" y1="176" x2="136" y2="618"/>
+<line class="catrule" x1="280" y1="176" x2="280" y2="618"/>
+<line class="rule" x1="360" y1="176" x2="360" y2="618"/>
+<line class="rule" x1="440" y1="176" x2="440" y2="618"/>
+<line class="rule" x1="520" y1="176" x2="520" y2="618"/>
+<line class="rule" x1="600" y1="176" x2="600" y2="618"/>
+<line class="rule" x1="680" y1="176" x2="680" y2="618"/>
+<line class="rule" x1="760" y1="176" x2="760" y2="618"/>
+<line class="rule" x1="840" y1="176" x2="840" y2="618"/>
+<line class="catrule" x1="40" y1="204" x2="920" y2="204"/>
+<text class="nl" x="50" y="219">Architecture</text>
+<text class="sl" x="144" y="219">Modern Block</text>
+<rect class="pill" x="296" y="208" width="48" height="15" rx="3"/>
+<text class="cell-on" x="320" y="219">swiglu</text>
+<rect class="pill" x="376" y="208" width="48" height="15" rx="3"/>
+<text class="cell-on" x="400" y="219">swiglu</text>
+<rect class="pill" x="456" y="208" width="48" height="15" rx="3"/>
+<text class="cell-on" x="480" y="219">swiglu</text>
+<rect class="pill" x="536" y="208" width="48" height="15" rx="3"/>
+<text class="cell-on" x="560" y="219">swiglu</text>
+<rect class="pill" x="616" y="208" width="48" height="15" rx="3"/>
+<text class="cell-on" x="640" y="219">swiglu</text>
+<rect class="pill" x="696" y="208" width="48" height="15" rx="3"/>
+<text class="cell-on" x="720" y="219">swiglu</text>
+<rect class="pill" x="776" y="208" width="48" height="15" rx="3"/>
+<text class="cell-on" x="800" y="219">swiglu</text>
+<rect class="pill" x="856" y="208" width="48" height="15" rx="3"/>
+<text class="cell-on" x="880" y="219">swiglu</text>
+<line class="rule" x1="40" y1="227" x2="920" y2="227"/>
+<text class="sl" x="144" y="242">Attention</text>
+<rect class="pill" x="293" y="231" width="54" height="15" rx="3"/>
+<text class="cell-on" x="320" y="242">gdn_qsa</text>
+<rect class="pill" x="385" y="231" width="30" height="15" rx="3"/>
+<text class="cell-on" x="400" y="242">csa</text>
+<rect class="pill" x="465" y="231" width="30" height="15" rx="3"/>
+<text class="cell-on" x="480" y="242">gdn</text>
+<rect class="pill" x="545" y="231" width="30" height="15" rx="3"/>
+<text class="cell-on" x="560" y="242">qsa</text>
+<text class="cell-std" x="640" y="242">dense</text>
+<text class="cell-std" x="720" y="242">dense</text>
+<text class="cell-std" x="800" y="242">dense</text>
+<text class="cell-std" x="880" y="242">dense</text>
+<line class="rule" x1="40" y1="250" x2="920" y2="250"/>
+<text class="sl" x="144" y="265">Residual Stream</text>
+<rect class="pill" x="299" y="254" width="42" height="15" rx="3"/>
+<text class="cell-on" x="320" y="265">gated</text>
+<rect class="pill" x="385" y="254" width="30" height="15" rx="3"/>
+<text class="cell-on" x="400" y="265">mhc</text>
+<rect class="pill" x="453" y="254" width="54" height="15" rx="3"/>
+<text class="cell-on" x="480" y="265">attnres</text>
+<text class="cell-std" x="560" y="265">plain</text>
+<text class="cell-std" x="640" y="265">plain</text>
+<text class="cell-std" x="720" y="265">plain</text>
+<text class="cell-std" x="800" y="265">plain</text>
+<text class="cell-std" x="880" y="265">plain</text>
+<line class="rule" x1="40" y1="273" x2="920" y2="273"/>
+<text class="sl" x="144" y="288">Sparse MoE</text>
+<rect class="pill" x="308" y="277" width="24" height="15" rx="3"/>
+<text class="cell-on" x="320" y="288">✓</text>
+<rect class="pill" x="388" y="277" width="24" height="15" rx="3"/>
+<text class="cell-on" x="400" y="288">✓</text>
+<rect class="pill" x="468" y="277" width="24" height="15" rx="3"/>
+<text class="cell-on" x="480" y="288">✓</text>
+<rect class="pill" x="548" y="277" width="24" height="15" rx="3"/>
+<text class="cell-on" x="560" y="288">✓</text>
+<text class="cell-off" x="640" y="288">·</text>
+<rect class="pill" x="708" y="277" width="24" height="15" rx="3"/>
+<text class="cell-on" x="720" y="288">✓</text>
+<rect class="pill" x="788" y="277" width="24" height="15" rx="3"/>
+<text class="cell-on" x="800" y="288">✓</text>
+<text class="cell-off" x="880" y="288">·</text>
+<line class="rule" x1="40" y1="296" x2="920" y2="296"/>
+<text class="sl" x="144" y="311">N-gram PLE</text>
+<rect class="pill" x="299" y="300" width="42" height="15" rx="3"/>
+<text class="cell-on" x="320" y="311">gated</text>
+<text class="cell-std" x="400" y="311">plain</text>
+<text class="cell-off" x="480" y="311">·</text>
+<text class="cell-off" x="560" y="311">·</text>
+<text class="cell-std" x="640" y="311">plain</text>
+<text class="cell-off" x="720" y="311">·</text>
+<text class="cell-off" x="800" y="311">·</text>
+<text class="cell-off" x="880" y="311">·</text>
+<line class="rule" x1="40" y1="319" x2="920" y2="319"/>
+<text class="sl" x="144" y="334">Multi-Token Pred</text>
+<rect class="pill" x="308" y="323" width="24" height="15" rx="3"/>
+<text class="cell-on" x="320" y="334">✓</text>
+<rect class="pill" x="388" y="323" width="24" height="15" rx="3"/>
+<text class="cell-on" x="400" y="334">✓</text>
+<text class="cell-off" x="480" y="334">·</text>
+<rect class="pill" x="548" y="323" width="24" height="15" rx="3"/>
+<text class="cell-on" x="560" y="334">✓</text>
+<rect class="pill" x="628" y="323" width="24" height="15" rx="3"/>
+<text class="cell-on" x="640" y="334">✓</text>
+<text class="cell-off" x="720" y="334">·</text>
+<text class="cell-off" x="800" y="334">·</text>
+<text class="cell-off" x="880" y="334">·</text>
+<line class="rule" x1="40" y1="342" x2="920" y2="342"/>
+<text class="sl" x="144" y="357">Looped Layers</text>
+<text class="cell-off" x="320" y="357">·</text>
+<text class="cell-off" x="400" y="357">·</text>
+<text class="cell-off" x="480" y="357">·</text>
+<text class="cell-off" x="560" y="357">·</text>
+<text class="cell-off" x="640" y="357">·</text>
+<text class="cell-off" x="720" y="357">·</text>
+<text class="cell-off" x="800" y="357">·</text>
+<text class="cell-off" x="880" y="357">·</text>
+<line class="catrule" x1="40" y1="365" x2="920" y2="365"/>
+<text class="nl" x="50" y="380">Stability</text>
+<text class="sl" x="144" y="380">QK-Norm</text>
+<rect class="pill" x="308" y="369" width="24" height="15" rx="3"/>
+<text class="cell-on" x="320" y="380">✓</text>
+<text class="cell-off" x="400" y="380">·</text>
+<text class="cell-off" x="480" y="380">·</text>
+<rect class="pill" x="548" y="369" width="24" height="15" rx="3"/>
+<text class="cell-on" x="560" y="380">✓</text>
+<rect class="pill" x="628" y="369" width="24" height="15" rx="3"/>
+<text class="cell-on" x="640" y="380">✓</text>
+<rect class="pill" x="708" y="369" width="24" height="15" rx="3"/>
+<text class="cell-on" x="720" y="380">✓</text>
+<text class="cell-off" x="800" y="380">·</text>
+<rect class="pill" x="868" y="369" width="24" height="15" rx="3"/>
+<text class="cell-on" x="880" y="380">✓</text>
+<line class="rule" x1="40" y1="388" x2="920" y2="388"/>
+<text class="sl" x="144" y="403">QK-Clip</text>
+<text class="cell-off" x="320" y="403">·</text>
+<text class="cell-off" x="400" y="403">·</text>
+<text class="cell-off" x="480" y="403">·</text>
+<text class="cell-off" x="560" y="403">·</text>
+<text class="cell-off" x="640" y="403">·</text>
+<text class="cell-off" x="720" y="403">·</text>
+<text class="cell-off" x="800" y="403">·</text>
+<text class="cell-off" x="880" y="403">·</text>
+<line class="rule" x1="40" y1="411" x2="920" y2="411"/>
+<text class="sl" x="144" y="426">Logit Soft-Cap</text>
+<text class="cell-off" x="320" y="426">·</text>
+<text class="cell-off" x="400" y="426">·</text>
+<text class="cell-off" x="480" y="426">·</text>
+<text class="cell-off" x="560" y="426">·</text>
+<text class="cell-off" x="640" y="426">·</text>
+<text class="cell-off" x="720" y="426">·</text>
+<text class="cell-off" x="800" y="426">·</text>
+<text class="cell-off" x="880" y="426">·</text>
+<line class="catrule" x1="40" y1="434" x2="920" y2="434"/>
+<text class="nl" x="50" y="449">Pretraining</text>
+<text class="sl" x="144" y="449">Optimizer</text>
+<rect class="pill" x="293" y="438" width="54" height="15" rx="3"/>
+<text class="cell-on" x="320" y="449">muon/hd</text>
+<rect class="pill" x="382" y="438" width="36" height="15" rx="3"/>
+<text class="cell-on" x="400" y="449">muon</text>
+<rect class="pill" x="462" y="438" width="36" height="15" rx="3"/>
+<text class="cell-on" x="480" y="449">muon</text>
+<rect class="pill" x="533" y="438" width="54" height="15" rx="3"/>
+<text class="cell-on" x="560" y="449">muon/hd</text>
+<text class="cell-std" x="640" y="449">adamw</text>
+<text class="cell-std" x="720" y="449">adamw</text>
+<text class="cell-std" x="800" y="449">adamw</text>
+<text class="cell-std" x="880" y="449">adamw</text>
+<line class="rule" x1="40" y1="457" x2="920" y2="457"/>
+<text class="sl" x="144" y="472">LR Schedule</text>
+<rect class="pill" x="305" y="461" width="30" height="15" rx="3"/>
+<text class="cell-on" x="320" y="472">wsd</text>
+<rect class="pill" x="385" y="461" width="30" height="15" rx="3"/>
+<text class="cell-on" x="400" y="472">wsd</text>
+<rect class="pill" x="465" y="461" width="30" height="15" rx="3"/>
+<text class="cell-on" x="480" y="472">wsd</text>
+<text class="cell-std" x="560" y="472">cosine</text>
+<text class="cell-std" x="640" y="472">cosine</text>
+<text class="cell-std" x="720" y="472">cosine</text>
+<text class="cell-std" x="800" y="472">cosine</text>
+<text class="cell-std" x="880" y="472">cosine</text>
+<line class="catrule" x1="40" y1="480" x2="920" y2="480"/>
+<text class="nl" x="50" y="495">Mid-Training</text>
+<text class="sl" x="144" y="495">QSA KL Distill</text>
+<rect class="pill" x="308" y="484" width="24" height="15" rx="3"/>
+<text class="cell-on" x="320" y="495">✓</text>
+<text class="cell-off" x="400" y="495">·</text>
+<text class="cell-off" x="480" y="495">·</text>
+<rect class="pill" x="548" y="484" width="24" height="15" rx="3"/>
+<text class="cell-on" x="560" y="495">✓</text>
+<text class="cell-off" x="640" y="495">·</text>
+<text class="cell-off" x="720" y="495">·</text>
+<text class="cell-off" x="800" y="495">·</text>
+<text class="cell-off" x="880" y="495">·</text>
+<line class="rule" x1="40" y1="503" x2="920" y2="503"/>
+<text class="sl" x="144" y="518">KV-Cache QAT</text>
+<rect class="pill" x="299" y="507" width="42" height="15" rx="3"/>
+<text class="cell-on" x="320" y="518">nvfp4</text>
+<text class="cell-off" x="400" y="518">·</text>
+<text class="cell-off" x="480" y="518">·</text>
+<text class="cell-off" x="560" y="518">·</text>
+<text class="cell-off" x="640" y="518">·</text>
+<text class="cell-off" x="720" y="518">·</text>
+<text class="cell-off" x="800" y="518">·</text>
+<text class="cell-off" x="880" y="518">·</text>
+<line class="rule" x1="40" y1="526" x2="920" y2="526"/>
+<text class="sl" x="144" y="541">Weight QAT</text>
+<text class="cell-off" x="320" y="541">·</text>
+<rect class="pill" x="382" y="530" width="36" height="15" rx="3"/>
+<text class="cell-on" x="400" y="541">int4</text>
+<rect class="pill" x="462" y="530" width="36" height="15" rx="3"/>
+<text class="cell-on" x="480" y="541">int4</text>
+<text class="cell-off" x="560" y="541">·</text>
+<rect class="pill" x="622" y="530" width="36" height="15" rx="3"/>
+<text class="cell-on" x="640" y="541">int4</text>
+<text class="cell-off" x="720" y="541">·</text>
+<rect class="pill" x="782" y="530" width="36" height="15" rx="3"/>
+<text class="cell-on" x="800" y="541">int4</text>
+<text class="cell-off" x="880" y="541">·</text>
+<line class="catrule" x1="40" y1="549" x2="920" y2="549"/>
+<text class="nl" x="50" y="564">Post-Training</text>
+<text class="sl" x="144" y="564">RL Algorithm</text>
+<rect class="pill" x="302" y="553" width="36" height="15" rx="3"/>
+<text class="cell-on" x="320" y="564">gspo</text>
+<rect class="pill" x="382" y="553" width="36" height="15" rx="3"/>
+<text class="cell-on" x="400" y="564">grpo</text>
+<rect class="pill" x="462" y="553" width="36" height="15" rx="3"/>
+<text class="cell-on" x="480" y="564">grpo</text>
+<rect class="pill" x="542" y="553" width="36" height="15" rx="3"/>
+<text class="cell-on" x="560" y="564">dapo</text>
+<text class="cell-std" x="640" y="564">dpo</text>
+<rect class="pill" x="702" y="553" width="36" height="15" rx="3"/>
+<text class="cell-on" x="720" y="564">grpo</text>
+<rect class="pill" x="782" y="553" width="36" height="15" rx="3"/>
+<text class="cell-on" x="800" y="564">grpo</text>
+<rect class="pill" x="865" y="553" width="30" height="15" rx="3"/>
+<text class="cell-on" x="880" y="564">cai</text>
+<line class="rule" x1="40" y1="572" x2="920" y2="572"/>
+<text class="sl" x="144" y="587">On-Policy Distill</text>
+<rect class="pill" x="308" y="576" width="24" height="15" rx="3"/>
+<text class="cell-on" x="320" y="587">✓</text>
+<rect class="pill" x="388" y="576" width="24" height="15" rx="3"/>
+<text class="cell-on" x="400" y="587">✓</text>
+<rect class="pill" x="468" y="576" width="24" height="15" rx="3"/>
+<text class="cell-on" x="480" y="587">✓</text>
+<rect class="pill" x="548" y="576" width="24" height="15" rx="3"/>
+<text class="cell-on" x="560" y="587">✓</text>
+<rect class="pill" x="628" y="576" width="24" height="15" rx="3"/>
+<text class="cell-on" x="640" y="587">✓</text>
+<text class="cell-off" x="720" y="587">·</text>
+<rect class="pill" x="788" y="576" width="24" height="15" rx="3"/>
+<text class="cell-on" x="800" y="587">✓</text>
+<text class="cell-off" x="880" y="587">·</text>
+<line class="rule" x1="40" y1="595" x2="920" y2="595"/>
+<text class="sl" x="144" y="610">Effort Control</text>
+<rect class="pill" x="308" y="599" width="24" height="15" rx="3"/>
+<text class="cell-on" x="320" y="610">✓</text>
+<rect class="pill" x="388" y="599" width="24" height="15" rx="3"/>
+<text class="cell-on" x="400" y="610">✓</text>
+<rect class="pill" x="468" y="599" width="24" height="15" rx="3"/>
+<text class="cell-on" x="480" y="610">✓</text>
+<rect class="pill" x="548" y="599" width="24" height="15" rx="3"/>
+<text class="cell-on" x="560" y="610">✓</text>
+<rect class="pill" x="628" y="599" width="24" height="15" rx="3"/>
+<text class="cell-on" x="640" y="610">✓</text>
+<text class="cell-off" x="720" y="610">·</text>
+<rect class="pill" x="788" y="599" width="24" height="15" rx="3"/>
+<text class="cell-on" x="800" y="610">✓</text>
+<text class="cell-off" x="880" y="610">·</text>
+<line class="rule" x1="40" y1="632" x2="920" y2="632"/>
+<text class="cap" x="40" y="652">LEGEND</text>
+<rect class="pill" x="112" y="642" width="24" height="14" rx="3"/>
+<text class="cell-on" x="124" y="652">✓</text>
+<text class="leg" x="144" y="652">ticked / specialized lab technique</text>
+<rect class="opt" x="348" y="642" width="24" height="14" rx="3"/>
+<text class="leg" x="380" y="652">conditional stage (runs when ticked)</text>
+<text class="leg" x="598" y="652">All 25 presets: minigpt pipeline matrix --group all</text>
+</svg>

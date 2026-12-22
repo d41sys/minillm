@@ -15,7 +15,8 @@ import torch.nn.functional as F
 from minigpt.differential import DifferentialAttention
 from minigpt.linear_attention import GatedDeltaAttention
 from minigpt.ngram import NgramEmbedding
-from minigpt.quantization import check_mode, quantize_linears
+from minigpt.qsa import QwenSparseAttention, qsa_modules
+from minigpt.quantization import check_kv_mode, check_mode, fake_quantize_kv, quantize_linears
 from minigpt.residual import AttentionResidual, GatedResidual
 
 # Per-layer decode cache; empty dict = nothing cached. Dense attention: {"k", "v"}, each
@@ -60,12 +61,24 @@ class GPTConfig:
     mtp_weight: float = 0.3
     hc_streams: int = 1  # n residual streams of mHC; 1 = plain residual (report section 2.2)
     hc_sinkhorn_iters: int = 20
-    attn_type: str = "dense"  # "dense", "csa" (report 2.3.1), "gdn" (3:1 hybrid), "differential"
+    attn_type: str = "dense"  # "dense", "csa", "gdn", "differential", "qsa", "gdn_qsa" (3:1)
     csa_block: int = 4  # m: tokens per compressed entry
     csa_topk: int = 4  # compressed entries kept per query
     csa_window: int = 8  # raw-token sliding window
     csa_index_heads: int = 2
     csa_index_dim: int = 16
+
+    # Qwen4 options (QSA micro-block sparse attention, NVFP4/FP8 KV-QAT, gated PLE), off by default.
+    qsa_block: int = 4  # tokens per averaged-key micro-block (Qwen4 uses 4)
+    qsa_topk: int = 16  # top-k completed micro-blocks selected per query
+    qsa_window: int = 8  # always-visible causal local window
+    qsa_index_heads: int = 4  # MQA indexer query heads
+    qsa_index_dim: int = 32  # indexer head dim (even when pos_encoding='rope')
+    qsa_indexer_fp8: bool = False  # fake-quantize QSA indexer block keys to FP8
+    qsa_kl_weight: float = 0.0  # auxiliary dense-to-indexer KL loss weight during sparse training
+    kv_cache_quant: str = "none"  # "none", "fp8" or "nvfp4" (STE fake quantization of K/V cache)
+    ngram_gated: bool = False  # Qwen4 PLE: context-dependent gate + causal depthwise Conv1d
+    ngram_conv_kernel: int = 4  # kernel size of gated PLE depthwise Conv1d
 
     # Architecture-zoo options, all off by default: logits, state_dict, old checkpoints unchanged.
     qk_norm: bool = False  # RMS-normalise queries and keys per head (no learned scale)
@@ -108,9 +121,10 @@ class GPTConfig:
             raise ValueError(f"num_heads ({self.num_heads}) must be divisible by num_kv_heads")
         if self.attn_type == "csa" and self.num_kv_heads not in (0, self.num_heads):
             raise ValueError("csa attention does not support grouped-query attention")
-        if self.attn_type not in ("dense", "csa", "gdn", "differential"):
+        if self.attn_type not in ("dense", "csa", "gdn", "differential", "qsa", "gdn_qsa"):
             raise ValueError(
-                f"attn_type must be dense, csa, gdn or differential, got {self.attn_type!r}"
+                "attn_type must be dense, csa, gdn, differential, qsa or gdn_qsa, "
+                f"got {self.attn_type!r}"
             )
         if self.attn_type != "dense" and self.value_residual:
             raise ValueError(f"{self.attn_type} attention does not support value_residual")
@@ -132,18 +146,37 @@ class GPTConfig:
     def _check_zoo(self) -> None:
         """Reject option combinations that would be silently ignored or cannot work."""
         kind, layers = self.attn_type, self.num_layers
+        is_qsa = kind in ("qsa", "gdn_qsa")
         if kind in ("gdn", "differential") and self.num_kv_heads not in (0, self.num_heads):
             raise ValueError(f"{kind} attention does not support grouped-query attention")
         if kind == "differential" and self.num_heads % 2:
             raise ValueError("differential attention needs an even num_heads")
-        if kind != "dense":  # these live inside the dense attention module only
-            for name in ("qk_norm", "value_embeddings", "qk_clip", "muon_per_head"):
+        if kind != "dense":
+            dense_only = (
+                ("value_embeddings", "qk_clip")
+                if is_qsa
+                else ("qk_norm", "value_embeddings", "qk_clip", "muon_per_head")
+            )
+            for name in dense_only:
                 if getattr(self, name):
                     raise ValueError(f"{name} needs attn_type='dense', got {kind!r}")
-        if not self.causal and (kind in ("csa", "gdn") or self.mtp_depth):
+        if not self.causal and (kind in ("csa", "gdn", "qsa", "gdn_qsa") or self.mtp_depth):
             raise ValueError("causal=False needs dense or differential attention, mtp_depth=0")
         if kind == "gdn" and self.mtp_depth:
             raise ValueError("gdn attention does not support mtp_depth")
+        if self.qsa_block < 1 or self.qsa_topk < 1 or self.qsa_window < 1:
+            raise ValueError("need qsa_block, qsa_topk, qsa_window >= 1")
+        if self.qsa_index_heads < 1 or self.qsa_index_dim < 2:
+            raise ValueError("need qsa_index_heads >= 1 and qsa_index_dim >= 2")
+        if self.qsa_kl_weight < 0.0:
+            raise ValueError(f"qsa_kl_weight must be >= 0, got {self.qsa_kl_weight}")
+        if is_qsa and self.pos_encoding == "rope" and self.qsa_index_dim % 2 != 0:
+            raise ValueError("qsa_index_dim must be even when pos_encoding='rope'")
+        if self.qsa_kl_weight > 0.0 and not is_qsa:
+            raise ValueError("qsa_kl_weight has no effect unless attn_type is 'qsa' or 'gdn_qsa'")
+        check_kv_mode(self.kv_cache_quant)
+        if self.kv_cache_quant != "none" and kind in ("csa", "differential"):
+            raise ValueError(f"{kind} attention does not support kv_cache_quant")
         if self.qk_clip < 0 or self.logit_softcap < 0:
             raise ValueError("qk_clip and logit_softcap must be >= 0")
         if self.qk_clip and self.qk_norm:
@@ -175,6 +208,12 @@ class GPTConfig:
             raise ValueError(f"ngram_layer must be in [0, num_layers={layers})")
         if not self.ngram_buckets and self.ngram_layer != 1:
             raise ValueError("ngram_layer has no effect unless ngram_buckets > 0")
+        if self.ngram_gated and not self.ngram_buckets:
+            raise ValueError("ngram_gated has no effect unless ngram_buckets > 0")
+        if self.ngram_conv_kernel < 1:
+            raise ValueError("ngram_conv_kernel must be >= 1")
+        if not self.ngram_gated and self.ngram_conv_kernel != 4:
+            raise ValueError("ngram_conv_kernel has no effect unless ngram_gated is True")
 
 
 def make_norm(config: GPTConfig) -> nn.Module:
@@ -239,6 +278,7 @@ class CausalSelfAttention(nn.Module):
 
         self.causal = config.causal
         self.qk_norm = config.qk_norm
+        self.kv_cache_quant = config.kv_cache_quant
         # Value embedding mix v <- a v + b ve (modded-nanogpt); only layers given a table own it.
         self.v_mix = nn.Parameter(torch.tensor([0.5, 0.5])) if value_embed else None
         # QK-clip bookkeeping: running max over micro-batches of q.k / sqrt(d), per head.
@@ -304,6 +344,9 @@ class CausalSelfAttention(nn.Module):
             # Keep q/k in v's dtype after fp32 RoPE so bf16 Flash/CuDNN SDPA kernels stay active.
             q = apply_rope(q, cos, sin).to(v.dtype)
             k = apply_rope(k, cos, sin).to(v.dtype)  # k is cached rotated
+        if self.kv_cache_quant != "none":
+            k = fake_quantize_kv(k, self.kv_cache_quant)
+            v = fake_quantize_kv(v, self.kv_cache_quant)
         if cache is not None:
             if start:
                 k = torch.cat((cache["k"], k), dim=2)
@@ -629,11 +672,17 @@ class HyperConnection(nn.Module):
 def make_attention(
     config: GPTConfig, layer: int, value_embed: bool = False, has_v_residual: bool = False
 ) -> nn.Module:
-    """Attention of physical layer `layer`; the `gdn` hybrid keeps every fourth layer dense."""
+    """Attention of physical layer `layer`; `gdn`/`gdn_qsa` keep every fourth layer dense/QSA."""
     if config.attn_type == "csa":
         return CompressedSparseAttention(config)
     if config.attn_type == "differential":
         return DifferentialAttention(config, layer)
+    if config.attn_type == "qsa":
+        return QwenSparseAttention(config)
+    if config.attn_type == "gdn_qsa":
+        if layer % 4 != 3:
+            return GatedDeltaAttention(replace(config, num_kv_heads=0))
+        return QwenSparseAttention(config)
     if config.attn_type == "gdn" and layer % 4 != 3:
         return GatedDeltaAttention(config)
     return CausalSelfAttention(config, value_embed, has_v_residual=has_v_residual)
@@ -754,7 +803,12 @@ class MTPModule(nn.Module):
         self.ln_h = make_norm(config)
         self.ln_e = make_norm(config)
         self.proj = nn.Linear(2 * config.d_model, config.d_model, bias=False)
-        self.block = TransformerBlock(config)
+        block_cfg = (
+            replace(config, attn_type="dense", kv_cache_quant="none", qsa_kl_weight=0.0)
+            if config.attn_type in ("qsa", "gdn_qsa")
+            else config
+        )
+        self.block = TransformerBlock(block_cfg)
 
     def forward(
         self, h: torch.Tensor, emb: torch.Tensor, cache: LayerCache | None = None
@@ -805,7 +859,13 @@ class GPTModel(nn.Module):
         n_attn_res = config.num_layers + 1 if config.residual_type == "attnres" else 0
         self.attn_res = nn.ModuleList(AttentionResidual(config.d_model) for _ in range(n_attn_res))
         self.ngram = (
-            NgramEmbedding(config.vocab_size, config.d_model, config.ngram_buckets)
+            NgramEmbedding(
+                config.vocab_size,
+                config.d_model,
+                config.ngram_buckets,
+                gated=config.ngram_gated,
+                conv_kernel=config.ngram_conv_kernel,
+            )
             if config.ngram_buckets
             else None
         )
@@ -924,7 +984,16 @@ class GPTModel(nn.Module):
             if use_ngram and self.ngram is not None:
                 ngram_pending = False
                 prefix = layer_cache.get("ngram_prefix") if layer_cache is not None else None
-                emb = self.ngram(idx, prefix)
+                if self.ngram.gated:
+                    conv_state = (
+                        layer_cache.get("ngram_conv_state") if layer_cache is not None else None
+                    )
+                    h_ref = self.attn_res[step](history) if self.attn_res else x
+                    emb, next_conv = self.ngram.forward_gated(idx, h_ref, prefix, conv_state)
+                    if layer_cache is not None and next_conv is not None:
+                        layer_cache["ngram_conv_state"] = next_conv
+                else:
+                    emb = self.ngram(idx, prefix)
                 if self.attn_res:
                     history.append(emb)
                 else:
@@ -993,7 +1062,9 @@ class GPTModel(nn.Module):
                 targets.view(-1),
                 ignore_index=-100,
             )
-            if self.training and (self.mtp or self.config.n_experts):
+            if self.training and (
+                self.mtp or self.config.n_experts or self.config.qsa_kl_weight > 0.0
+            ):
                 aux = self._aux_losses(idx, x, targets)
                 self.aux_losses = {name: v.detach() for name, v in aux.items()}
                 for v in aux.values():
@@ -1004,7 +1075,7 @@ class GPTModel(nn.Module):
     def _aux_losses(
         self, idx: torch.Tensor, h: torch.Tensor, targets: torch.Tensor
     ) -> dict[str, torch.Tensor]:
-        """Training-only terms already weighted: MTP cross-entropy and MoE balance loss.
+        """Training-only terms already weighted: MTP cross-entropy, MoE balance, and QSA KL.
 
         MTP module d (1-based) sees the hidden state at t and the token at t+d, so its targets
         are `targets[:, d:]`, the token at t+d+1; positions without a target are dropped.
@@ -1025,6 +1096,10 @@ class GPTModel(nn.Module):
         balance = [b.mlp.balance_loss for b in self.blocks if isinstance(b.mlp, MoEFeedForward)]
         if balance:
             aux["balance"] = torch.stack(balance).sum()
+        if self.config.qsa_kl_weight > 0.0:
+            qsa_kls = [m.last_kl_loss for m in qsa_modules(self) if m.last_kl_loss is not None]
+            if qsa_kls:
+                aux["qsa_kl"] = self.config.qsa_kl_weight * torch.stack(qsa_kls).mean()
         return aux
 
     @torch.no_grad()
@@ -1175,7 +1250,14 @@ def value_embed_layers(config: GPTConfig) -> dict[int, int]:
 
 
 # Parameters a continued-init model may add to an older checkpoint's state.
-NEW_STATE_PREFIXES = ("loop_gates.", "value_embeds.", "ngram.", "resid_lambdas", "x0_lambdas")
+NEW_STATE_PREFIXES = (
+    "loop_gates.",
+    "value_embeds.",
+    "ngram.",
+    "resid_lambdas",
+    "x0_lambdas",
+    "mtp.",
+)
 # Config fields a continued-init command may change; all others must come from the checkpoint.
 CONTINUE_FIELDS = frozenset(
     {
@@ -1191,8 +1273,24 @@ CONTINUE_FIELDS = frozenset(
         "residual_scalars",
         "ngram_buckets",
         "ngram_layer",
+        "ngram_gated",
+        "ngram_conv_kernel",
+        "attn_type",
+        "qsa_block",
+        "qsa_topk",
+        "qsa_window",
+        "qsa_index_heads",
+        "qsa_index_dim",
+        "qsa_indexer_fp8",
+        "qsa_kl_weight",
+        "kv_cache_quant",
+        "rope_theta",
+        "context_length",
+        "mtp_depth",
+        "mtp_weight",
     }
 )
+_VALID_ATTN_UPGRADES = {("dense", "qsa"), ("gdn", "gdn_qsa")}
 
 
 def migrate_state_dict(model: nn.Module, state: dict[str, torch.Tensor]) -> list[str]:
@@ -1200,15 +1298,19 @@ def migrate_state_dict(model: nn.Module, state: dict[str, torch.Tensor]) -> list
 
     Every key of `state` must exist in the model with the same shape, and every model key
     missing from `state` must be a new-feature parameter (loop gates, value embeddings and mixes,
-    n-gram tables, residual scalars); anything else raises. Returns the keys left at their fresh
-    initialisation, so the caller can log or test them.
+    n-gram tables, residual scalars, MTP heads, or QSA indexers); anything else raises. Returns
+    the keys left at their fresh initialisation, so the caller can log or test them.
     """
     own = model.state_dict()
     unexpected = sorted(set(state) - set(own))
     wrong = sorted(k for k in state if k in own and state[k].shape != own[k].shape)
     missing = sorted(set(own) - set(state))
     foreign = [
-        k for k in missing if not k.startswith(NEW_STATE_PREFIXES) and not k.endswith(".v_mix")
+        k
+        for k in missing
+        if not k.startswith(NEW_STATE_PREFIXES)
+        and not k.endswith(".v_mix")
+        and ".qsa_indexer_" not in k
     ]
     if unexpected or wrong or foreign:
         raise ValueError(
@@ -1225,8 +1327,9 @@ def load_continued(
     """Rebuild a checkpoint's model with `overrides` (only `CONTINUE_FIELDS`) and migrate weights.
 
     Unlike `train.load_model` this is not a strict load: the new-feature parameters keep their
-    fresh initialisation (returned as the second value) and nothing else may differ. Optimizer
-    state is not carried over; continued training starts a new optimizer.
+    fresh initialisation (returned as the second value) and nothing else may differ. Supports
+    Qwen4 QSA upgrades (`dense -> qsa` and `gdn -> gdn_qsa`). Optimizer state is not carried over;
+    continued training starts a new optimizer.
     """
     bad = sorted(set(overrides) - CONTINUE_FIELDS)
     if bad:
@@ -1234,5 +1337,15 @@ def load_continued(
     payload: dict[str, Any] = torch.load(
         path, map_location=device or torch.device("cpu"), weights_only=True
     )
-    model = GPTModel(replace(GPTConfig(**payload["config"]), **overrides))
+    base_cfg = GPTConfig(**payload["config"])
+    new_attn = overrides.get("attn_type", base_cfg.attn_type)
+    if (
+        new_attn != base_cfg.attn_type
+        and (base_cfg.attn_type, new_attn) not in _VALID_ATTN_UPGRADES
+    ):
+        raise ValueError(
+            f"continued init cannot change attn_type from {base_cfg.attn_type!r} to {new_attn!r}; "
+            f"supported upgrades: {sorted(_VALID_ATTN_UPGRADES)}"
+        )
+    model = GPTModel(replace(base_cfg, **overrides))
     return model, migrate_state_dict(model, payload["model_state_dict"])

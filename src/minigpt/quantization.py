@@ -26,12 +26,20 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 WEIGHT_MODES = ("none", "ternary", "int8", "int4")
+KV_QUANT_MODES = ("none", "fp8", "nvfp4")
 _QMAX = {"int8": 127, "int4": 7}
 # Effective bits per weight: ternary carries log2(3) bits, the others use their integer grid.
 _BITS = {"ternary": math.log2(3), "int8": 8.0, "int4": 4.0}
 _EPS = 1e-5
-# Linears that steer or mix rather than carry features stay float: MoE gate, mHC `dyn`, the head.
-KEEP_FLOAT = ("lm_head", "router", "dyn")
+# NVFP4 (E2M1) non-negative representable grid; max representable value is 6.0, block size 16.
+_NVFP4_LEVELS = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
+_NVFP4_MAX = 6.0
+_NVFP4_BLOCK = 16
+# FP8 E4M3 finite max value; symmetric per-block/per-token fake quantization grid.
+_FP8_E4M3_MAX = 448.0
+# Linears that steer or mix rather than carry features stay float: MoE gate, mHC `dyn`, the head,
+# and QSA indexers / gated PLE projections.
+KEEP_FLOAT = ("lm_head", "router", "dyn", "qsa_indexer", "ngram")
 
 
 class _STE(torch.autograd.Function):
@@ -62,6 +70,71 @@ def quantize_activation(x: torch.Tensor, bits: int) -> torch.Tensor:
     scale = (x.abs().amax(dim=-1, keepdim=True) / qmax).clamp_min(_EPS)
     out: torch.Tensor = (x / scale).round().clamp(-qmax, qmax) * scale
     return out
+
+
+def check_kv_mode(mode: str) -> None:
+    if mode not in KV_QUANT_MODES:
+        raise ValueError(f"kv_cache_quant must be one of {KV_QUANT_MODES}, got {mode!r}")
+
+
+def quantize_nvfp4(x: torch.Tensor, block_size: int = _NVFP4_BLOCK) -> torch.Tensor:
+    """Block-scaled NVFP4 (E2M1) fake quantization along the last dimension, no gradient.
+
+    Divides the last dimension into blocks of `block_size` (default 16, padding if needed),
+    scales each block by `amax / 6.0`, snaps magnitudes to the exact E2M1 levels
+    {0, 0.5, 1, 1.5, 2, 3, 4, 6}, restores sign and block scale, and casts back to `x.dtype`.
+    """
+    orig_dtype = x.dtype
+    xf = x.float()
+    d = xf.shape[-1]
+    pad = (-d) % block_size
+    if pad:
+        xf = F.pad(xf, (0, pad))
+    blocks = xf.reshape(*xf.shape[:-1], -1, block_size)
+    scale = (blocks.abs().amax(dim=-1, keepdim=True) / _NVFP4_MAX).clamp_min(_EPS)
+    normed = (blocks / scale).clamp(-_NVFP4_MAX, _NVFP4_MAX)
+    mag = normed.abs()
+    levels = xf.new_tensor(_NVFP4_LEVELS)
+    idx = (mag.unsqueeze(-1) - levels).abs().argmin(dim=-1)
+    q = levels[idx] * normed.sign()
+    out: torch.Tensor = (q * scale).flatten(-2)
+    if pad:
+        out = out[..., :d]
+    return out.to(orig_dtype)
+
+
+def quantize_fp8(x: torch.Tensor) -> torch.Tensor:
+    """Symmetric E4M3-style FP8 fake quantization along the last dimension, no gradient.
+
+    Uses `torch.float8_e4m3fn` round-trip when supported on the tensor's device/build, otherwise
+    falls back to a symmetric 8-bit dynamic-scale grid (`qmax=127`).
+    """
+    orig_dtype = x.dtype
+    xf = x.float()
+    scale = (xf.abs().amax(dim=-1, keepdim=True) / _FP8_E4M3_MAX).clamp_min(_EPS)
+    scaled = (xf / scale).clamp(-_FP8_E4M3_MAX, _FP8_E4M3_MAX)
+    if hasattr(torch, "float8_e4m3fn"):
+        try:
+            q = scaled.to(torch.float8_e4m3fn).float() * scale
+            return q.to(orig_dtype)
+        except (RuntimeError, NotImplementedError):
+            pass
+    # Fallback symmetric 8-bit grid on backends without float8_e4m3fn cast support.
+    s8 = (xf.abs().amax(dim=-1, keepdim=True) / 127.0).clamp_min(_EPS)
+    return ((xf / s8).round().clamp(-127, 127) * s8).to(orig_dtype)
+
+
+def fake_quantize_kv(x: torch.Tensor, mode: str) -> torch.Tensor:
+    """Apply straight-through (STE) KV-cache fake quantization (`none`, `fp8`, or `nvfp4`)."""
+    if mode == "none":
+        return x
+    if mode == "nvfp4":
+        out: torch.Tensor = _STE.apply(x, quantize_nvfp4)
+        return out
+    if mode == "fp8":
+        out_fp8: torch.Tensor = _STE.apply(x, quantize_fp8)
+        return out_fp8
+    raise ValueError(f"kv_cache_quant must be one of {KV_QUANT_MODES}, got {mode!r}")
 
 
 class QuantLinear(nn.Linear):

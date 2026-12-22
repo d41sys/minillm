@@ -114,6 +114,20 @@ from minigpt.model import (
 )
 from minigpt.monitor import lenient_reward, rollout_monitor, summarize_hack
 from minigpt.opd import train_opd
+from minigpt.pipelines import (
+    LAB_GROUPS,
+    LAB_MATRIX,
+    adapt_qsa_sparse,
+    apply_ticks,
+    build_config,
+    distill_qsa_indexer,
+    format_matrix,
+    get_preset,
+    list_presets,
+    posttrain_commands,
+    run_pipeline,
+    upgrade_to_qsa,
+)
 from minigpt.pretrain_compare import compare, format_report, load_records
 from minigpt.prm import (
     best_of_n,
@@ -124,6 +138,7 @@ from minigpt.prm import (
     score_samples,
     train_verifier,
 )
+from minigpt.qwen4 import qwen4_config, run_qwen4_pipeline
 from minigpt.reason import (
     OPS,
     Task,
@@ -442,6 +457,16 @@ ARCH_FIELDS = (
     "residual_type",
     "ngram_buckets",
     "ngram_layer",
+    "ngram_gated",
+    "ngram_conv_kernel",
+    "qsa_block",
+    "qsa_topk",
+    "qsa_window",
+    "qsa_index_heads",
+    "qsa_index_dim",
+    "qsa_indexer_fp8",
+    "qsa_kl_weight",
+    "kv_cache_quant",
 )
 
 ARCH_BOOL_FLAGS = ("moe_dense_first",)
@@ -553,17 +578,56 @@ def cmd_pretrain(args: argparse.Namespace) -> None:
         if cfg.vocab_size != tok.vocab_size:
             raise ValueError("checkpoint vocabulary does not match the tokenizer")
     else:
-        cfg = GPTConfig(
-            vocab_size=tok.vocab_size,
-            context_length=args.context_length,
-            d_model=args.d_model,
-            num_layers=args.num_layers,
-            num_heads=args.num_heads,
-            dropout=args.dropout,
-            pos_encoding=args.pos_encoding,
-            use_sdpa=True,
-            **arch_kwargs(args),
-        )
+        preset = getattr(args, "preset", "none")
+        ticks = getattr(args, "tick", None) or []
+        unticks = getattr(args, "untick", None) or []
+        if preset != "none" or ticks or unticks:
+            base_spec = get_preset("baseline" if preset == "none" else preset)
+            spec = apply_ticks(base_spec, tick=ticks, untick=unticks)
+            cfg = build_config(
+                spec,
+                vocab_size=tok.vocab_size,
+                context_length=args.context_length,
+                d_model=args.d_model,
+                num_layers=args.num_layers,
+                num_heads=args.num_heads,
+                num_kv_heads=args.num_kv_heads or None,
+                d_ff=args.d_ff or None,
+                dropout=args.dropout,
+                hc_streams=args.hc_streams if args.hc_streams != 1 else 4,
+                n_experts=args.n_experts if args.n_experts != 0 else 8,
+                n_shared_experts=args.n_shared_experts,
+                moe_top_k=args.moe_top_k,
+                ngram_buckets=args.ngram_buckets if args.ngram_buckets != 0 else 2048,
+                ngram_layer=args.ngram_layer if args.ngram_buckets != 0 else None,
+                ngram_conv_kernel=args.ngram_conv_kernel,
+                mtp_depth=args.mtp_depth if args.mtp_depth != 0 else 1,
+                mtp_weight=args.mtp_weight,
+                qsa_block=args.qsa_block,
+                qsa_topk=args.qsa_topk,
+                qsa_window=args.qsa_window,
+                qsa_index_heads=args.qsa_index_heads,
+                qsa_index_dim=args.qsa_index_dim,
+                qsa_indexer_fp8=args.qsa_indexer_fp8,
+                qsa_kl_weight=args.qsa_kl_weight,
+                rope_theta=args.rope_theta,
+            )
+            if args.optimizer == "adamw" and spec.optimizer_name() == "muon":
+                args.optimizer = "muon"
+            if args.lr_schedule == "cosine" and spec.lr_schedule != "cosine":
+                args.lr_schedule = spec.lr_schedule
+        else:
+            cfg = GPTConfig(
+                vocab_size=tok.vocab_size,
+                context_length=args.context_length,
+                d_model=args.d_model,
+                num_layers=args.num_layers,
+                num_heads=args.num_heads,
+                dropout=args.dropout,
+                pos_encoding=args.pos_encoding,
+                use_sdpa=True,
+                **arch_kwargs(args),
+            )
         model = GPTModel(cfg)
     if distributed.is_main():
         print(f"params={sum(p.numel() for p in model.parameters()):,}")
@@ -2362,6 +2426,269 @@ def cmd_experiment(args: argparse.Namespace) -> None:
         sys.exit(code)
 
 
+def cmd_qsa_distill(args: argparse.Namespace) -> None:
+    """Stage 2a (indexer KL distillation) and optional Stage 2b (sparse adaptation) from a ckpt."""
+    seed_everything(args.seed)
+    device = get_device()
+    tok = load_tokenizer()
+    train_ids, held_ids = corpus_splits(args.corpus, tok)
+    val_ids, _ = split_val_test(held_ids)
+
+    model, fresh = upgrade_to_qsa(
+        require(Path(args.init), "pretrain"),
+        device=device,
+        qsa_block=args.qsa_block,
+        qsa_topk=args.qsa_topk,
+        qsa_window=args.qsa_window,
+        qsa_index_heads=args.qsa_index_heads,
+        qsa_index_dim=args.qsa_index_dim,
+        qsa_indexer_fp8=args.qsa_indexer_fp8,
+        qsa_kl_weight=args.qsa_kl_weight,
+        kv_cache_quant=args.kv_cache_quant,
+        rope_theta=args.rope_theta or None,
+        context_length=args.context_length or None,
+    )
+    if model.config.vocab_size != tok.vocab_size:
+        raise ValueError("checkpoint vocabulary does not match the tokenizer")
+    print(
+        f"device={device} upgraded attn_type={model.config.attn_type} "
+        f"fresh_indexer_tensors={len(fresh)}"
+    )
+
+    ctx = model.config.context_length
+    pin = device.type == "cuda"
+    train_loader = RandomWindowLoader(train_ids, ctx, args.batch_size, pin_memory=pin)
+    val_loader = create_dataloader(val_ids, ctx, args.batch_size, shuffle=False)
+    out_root = Path("runs") / args.name
+
+    s2a = distill_qsa_indexer(
+        model,
+        train_loader,
+        val_loader,
+        steps=args.indexer_steps,
+        learning_rate=args.indexer_lr,
+        warmup_steps=max(1, args.indexer_steps // 10),
+        grad_accum_steps=args.grad_accum,
+        eval_interval=args.eval_interval,
+        checkpoint_dir=out_root / "indexer" if args.sparse_steps > 0 else out_root,
+        device=device,
+        bf16=args.bf16,
+    )
+    if s2a["before"] and s2a["after"]:
+        b, a = s2a["before"], s2a["after"]
+        print(
+            f"Stage 2a indexer KL: {b['indexer_kl']:.4f} -> {a['indexer_kl']:.4f}  "
+            f"topk_recall: {b['topk_recall']:.3f} -> {a['topk_recall']:.3f}  "
+            f"loss_gap: {b['loss_gap']:+.4f} -> {a['loss_gap']:+.4f}"
+        )
+    print(f"indexer checkpoint -> {s2a['checkpoint_path']}")
+
+    if args.sparse_steps > 0:
+        s2b = adapt_qsa_sparse(
+            model,
+            train_loader,
+            val_loader,
+            steps=args.sparse_steps,
+            learning_rate=args.sparse_lr,
+            warmup_steps=max(1, args.sparse_steps // 10),
+            grad_accum_steps=args.grad_accum,
+            eval_interval=args.eval_interval,
+            checkpoint_dir=out_root,
+            device=device,
+            bf16=args.bf16,
+            optim=args.optimizer,
+            qsa_kl_weight=args.qsa_kl_weight,
+            kv_cache_quant=args.kv_cache_quant,
+        )
+        if s2b["qsa_eval"]:
+            q = s2b["qsa_eval"]
+            print(
+                f"Stage 2b sparse_loss={q['sparse_loss']:.4f} dense_loss={q['dense_loss']:.4f} "
+                f"loss_gap={q['loss_gap']:+.4f} topk_recall={q['topk_recall']:.3f}"
+            )
+        print(f"sparse checkpoint -> {s2b['checkpoint_path']}")
+
+
+def cmd_qwen4_pipeline(args: argparse.Namespace) -> None:
+    """Run the 3-stage Qwen 4 pipeline: pretrain -> QSA indexer KL distill -> sparse + KV-QAT."""
+    seed_everything(args.seed)
+    device = get_device()
+    tok = load_tokenizer()
+    train_ids, held_ids = corpus_splits(args.corpus, tok)
+    val_ids, _ = split_val_test(held_ids)
+
+    cfg = qwen4_config(
+        vocab_size=tok.vocab_size,
+        context_length=args.context_length,
+        d_model=args.d_model,
+        num_layers=args.num_layers,
+        num_heads=args.num_heads,
+        attn_type=args.attn_type,
+        hc_streams=args.hc_streams,
+        n_experts=args.n_experts,
+        ngram_buckets=args.ngram_buckets,
+        ngram_gated=args.ngram_gated,
+        mtp_depth=args.mtp_depth,
+        qsa_block=args.qsa_block,
+        qsa_topk=args.qsa_topk,
+        qsa_window=args.qsa_window,
+        qsa_index_heads=args.qsa_index_heads,
+        qsa_index_dim=args.qsa_index_dim,
+        qsa_indexer_fp8=args.qsa_indexer_fp8,
+        qsa_kl_weight=args.qsa_kl_weight,
+        kv_cache_quant="none",
+        muon_per_head=args.optimizer == "muon",
+    )
+    pin = device.type == "cuda"
+    train_loader = RandomWindowLoader(
+        train_ids, cfg.context_length, args.batch_size, pin_memory=pin
+    )
+    val_loader = create_dataloader(val_ids, cfg.context_length, args.batch_size, shuffle=False)
+    out_dir = Path("runs") / args.name
+    summary = run_qwen4_pipeline(
+        cfg,
+        train_loader,
+        val_loader,
+        out_dir=out_dir,
+        pretrain_steps=args.pretrain_steps,
+        indexer_steps=args.indexer_steps,
+        sparse_steps=args.sparse_steps,
+        pretrain_lr=args.pretrain_lr,
+        indexer_lr=args.indexer_lr,
+        sparse_lr=args.sparse_lr,
+        optim=args.optimizer,
+        lr_schedule=args.lr_schedule,
+        decay_frac=args.decay_frac,
+        kv_cache_quant=args.kv_cache_quant,
+        qsa_kl_weight=args.qsa_kl_weight,
+        grad_accum_steps=args.grad_accum,
+        eval_interval=args.eval_interval,
+        device=device,
+        bf16=args.bf16,
+    )
+    print(f"Qwen 4 pipeline complete -> {out_dir / 'pipeline_summary.json'}")
+    print(f"final checkpoint -> {summary['final_checkpoint']}")
+
+
+def cmd_pipeline(args: argparse.Namespace) -> None:
+    """Inspect or run any Lab x Technique training pipeline from `minigpt.pipelines`."""
+    subcmd = args.pipeline_command
+    if subcmd == "matrix":
+        labs = [s.strip() for s in args.labs.split(",") if s.strip()] if args.labs else None
+        group = getattr(args, "group", "all")
+        if args.format == "json":
+            names = labs if labs is not None else list_presets(group)
+            print(json.dumps({n: LAB_MATRIX[n].to_dict() for n in names}, indent=2))
+        else:
+            print(format_matrix(labs, group=group, fmt=args.format))
+        return
+
+    spec = apply_ticks(get_preset(args.preset), tick=args.tick or [], untick=args.untick or [])
+    if subcmd == "show":
+        cfg = build_config(
+            spec,
+            vocab_size=args.vocab_size,
+            context_length=args.context_length,
+            d_model=args.d_model,
+            num_layers=args.num_layers,
+            num_heads=args.num_heads,
+            hc_streams=args.hc_streams,
+            n_experts=args.n_experts,
+            ngram_buckets=args.ngram_buckets,
+            mtp_depth=args.mtp_depth,
+            qsa_block=args.qsa_block,
+            qsa_topk=args.qsa_topk,
+            qsa_window=args.qsa_window,
+            qsa_index_heads=args.qsa_index_heads,
+            qsa_index_dim=args.qsa_index_dim,
+            qsa_indexer_fp8=args.qsa_indexer_fp8,
+            qsa_kl_weight=args.qsa_kl_weight,
+        )
+        info = {
+            "spec": spec.to_dict(),
+            "config": asdict(cfg),
+            "posttrain": posttrain_commands(spec, f"runs/{spec.name}/final.pt"),
+        }
+        if args.json:
+            print(json.dumps(info, indent=2))
+            return
+        print(f"Pipeline: {spec.name}")
+        if spec.description:
+            print(f"  {spec.description}")
+        if spec.source:
+            print(f"  Source: {spec.source}")
+        print(
+            f"  Pretrain: optimizer={spec.optimizer} lr_schedule={spec.lr_schedule} "
+            f"attn={cfg.attn_type} residual={spec.residual} moe={spec.moe} ple={spec.ple} "
+            f"mtp={spec.mtp}"
+        )
+        print(
+            f"  Midtrain: qsa_distill={spec.qsa_distill} kv_qat={spec.kv_qat} "
+            f"weight_qat={spec.weight_qat}"
+        )
+        print(
+            f"  Posttrain: rl_algo={spec.rl_algo} opd={spec.opd} "
+            f"effort_control={spec.effort_control}"
+        )
+        return
+
+    # subcmd == "run"
+    seed_everything(args.seed)
+    device = get_device()
+    tok = load_tokenizer()
+    train_ids, held_ids = corpus_splits(args.corpus, tok)
+    val_ids, _ = split_val_test(held_ids)
+    cfg = build_config(
+        spec,
+        vocab_size=tok.vocab_size,
+        context_length=args.context_length,
+        d_model=args.d_model,
+        num_layers=args.num_layers,
+        num_heads=args.num_heads,
+        hc_streams=args.hc_streams,
+        n_experts=args.n_experts,
+        ngram_buckets=args.ngram_buckets,
+        mtp_depth=args.mtp_depth,
+        qsa_block=args.qsa_block,
+        qsa_topk=args.qsa_topk,
+        qsa_window=args.qsa_window,
+        qsa_index_heads=args.qsa_index_heads,
+        qsa_index_dim=args.qsa_index_dim,
+        qsa_indexer_fp8=args.qsa_indexer_fp8,
+        qsa_kl_weight=args.qsa_kl_weight,
+    )
+    pin = device.type == "cuda"
+    train_loader = RandomWindowLoader(
+        train_ids, cfg.context_length, args.batch_size, pin_memory=pin
+    )
+    val_loader = create_dataloader(val_ids, cfg.context_length, args.batch_size, shuffle=False)
+    out_dir = Path("runs") / (args.name or spec.name)
+    summary = run_pipeline(
+        spec,
+        cfg,
+        train_loader,
+        val_loader,
+        out_dir=out_dir,
+        pretrain_steps=args.pretrain_steps,
+        indexer_steps=args.indexer_steps,
+        midtrain_steps=args.midtrain_steps,
+        pretrain_lr=args.pretrain_lr,
+        indexer_lr=args.indexer_lr,
+        midtrain_lr=args.midtrain_lr,
+        decay_frac=args.decay_frac,
+        qsa_kl_weight=args.qsa_kl_weight,
+        grad_accum_steps=args.grad_accum,
+        eval_interval=args.eval_interval,
+        device=device,
+        bf16=args.bf16,
+    )
+    print(
+        f"Pipeline {spec.name!r} finished stages={summary['stages_run']} "
+        f"-> {out_dir / 'pipeline_summary.json'}"
+    )
+    print(f"final checkpoint -> {summary['final_checkpoint']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="minigpt", description="GPT from scratch.")
     p.add_argument(
@@ -2509,6 +2836,25 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         help="cap train-split eval batches under --final (0 = all)",
+    )
+    s.add_argument(
+        "--preset",
+        choices=["none", *list_presets()],
+        default="none",
+        help="lab pipeline preset from `minigpt pipeline matrix` (e.g. qwen4, kimi_k3, "
+        "deepseek_v4, glm5, gemma4, minimax, speedrun)",
+    )
+    s.add_argument(
+        "--tick",
+        action="append",
+        default=[],
+        help="tick on a matrix technique (repeatable: e.g. --tick gdn_qsa --tick nvfp4 --tick moe)",
+    )
+    s.add_argument(
+        "--untick",
+        action="append",
+        default=[],
+        help="untick a matrix technique back to off/default (repeatable: e.g. --untick moe)",
     )
     add_arch_args(s)
     add_optim_arg(s)
@@ -3052,6 +3398,157 @@ def build_parser() -> argparse.ArgumentParser:
     )
     experiment.add_commands(s.add_subparsers(dest="experiment_command", required=True))
     s.set_defaults(func=cmd_experiment)
+
+    s = sub.add_parser(
+        "qsa-distill",
+        help="Qwen 4 Stage 2a/2b: upgrade dense/gdn checkpoint to QSA, distill indexer by KL, "
+        "and optionally run sparse adaptation + KV-cache QAT",
+    )
+    s.add_argument("--init", required=True, help="dense/gdn/qsa/gdn_qsa checkpoint to upgrade")
+    s.add_argument("--name", default="qsa_distill")
+    s.add_argument("--corpus", choices=CORPUS_NAMES, default="tinyshakespeare")
+    s.add_argument("--indexer-steps", type=int, default=200)
+    s.add_argument("--indexer-lr", type=float, default=1e-3)
+    s.add_argument("--sparse-steps", type=int, default=0, help=">0 runs Stage 2b sparse adaptation")
+    s.add_argument("--sparse-lr", type=float, default=3e-4)
+    s.add_argument("--qsa-block", type=int, default=4)
+    s.add_argument("--qsa-topk", type=int, default=16)
+    s.add_argument("--qsa-window", type=int, default=8)
+    s.add_argument("--qsa-index-heads", type=int, default=4)
+    s.add_argument("--qsa-index-dim", type=int, default=32)
+    s.add_argument("--qsa-indexer-fp8", action="store_true")
+    s.add_argument("--qsa-kl-weight", type=float, default=0.05)
+    s.add_argument("--kv-cache-quant", choices=["none", "fp8", "nvfp4"], default="none")
+    s.add_argument("--rope-theta", type=float, default=0.0, help="0 = keep checkpoint value")
+    s.add_argument("--context-length", type=int, default=0, help="0 = keep checkpoint value")
+    s.add_argument("--batch-size", type=int, default=16)
+    s.add_argument("--grad-accum", type=int, default=1)
+    s.add_argument("--eval-interval", type=int, default=50)
+    s.add_argument("--bf16", action="store_true")
+    s.add_argument("--seed", type=int, default=0)
+    add_optim_arg(s)
+    s.set_defaults(func=cmd_qsa_distill)
+
+    s = sub.add_parser(
+        "qwen4-pipeline",
+        help="run the 3-stage Qwen 4 training pipeline: pretrain -> QSA indexer KL distill -> "
+        "sparse adaptation + NVFP4/FP8 KV-cache QAT",
+    )
+    s.add_argument("--name", default="qwen4")
+    s.add_argument("--corpus", choices=CORPUS_NAMES, default="tinyshakespeare")
+    s.add_argument("--d-model", type=int, default=256)
+    s.add_argument("--num-layers", type=int, default=4)
+    s.add_argument("--num-heads", type=int, default=4)
+    s.add_argument("--context-length", type=int, default=256)
+    s.add_argument("--attn-type", choices=["gdn_qsa", "qsa"], default="gdn_qsa")
+    s.add_argument("--hc-streams", type=int, default=4)
+    s.add_argument("--n-experts", type=int, default=8)
+    s.add_argument("--ngram-buckets", type=int, default=2048)
+    s.add_argument("--ngram-gated", action=argparse.BooleanOptionalAction, default=True)
+    s.add_argument("--mtp-depth", type=int, default=1)
+    s.add_argument("--qsa-block", type=int, default=4)
+    s.add_argument("--qsa-topk", type=int, default=16)
+    s.add_argument("--qsa-window", type=int, default=8)
+    s.add_argument("--qsa-index-heads", type=int, default=4)
+    s.add_argument("--qsa-index-dim", type=int, default=32)
+    s.add_argument("--qsa-indexer-fp8", action="store_true")
+    s.add_argument("--qsa-kl-weight", type=float, default=0.05)
+    s.add_argument("--kv-cache-quant", choices=["none", "fp8", "nvfp4"], default="nvfp4")
+    s.add_argument("--pretrain-steps", type=int, default=200)
+    s.add_argument("--indexer-steps", type=int, default=50)
+    s.add_argument("--sparse-steps", type=int, default=100)
+    s.add_argument("--pretrain-lr", type=float, default=1e-3)
+    s.add_argument("--indexer-lr", type=float, default=1e-3)
+    s.add_argument("--sparse-lr", type=float, default=3e-4)
+    s.add_argument("--lr-schedule", choices=["wsd", "cosine", "constant"], default="wsd")
+    s.add_argument("--decay-frac", type=float, default=0.2)
+    s.add_argument("--batch-size", type=int, default=16)
+    s.add_argument("--grad-accum", type=int, default=1)
+    s.add_argument("--eval-interval", type=int, default=50)
+    s.add_argument("--bf16", action="store_true")
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--optimizer", choices=["adamw", "muon"], default="muon")
+    s.set_defaults(func=cmd_qwen4_pipeline)
+
+    p_pipe = sub.add_parser(
+        "pipeline",
+        help="Lab x Technique training pipeline matrix: inspect (matrix, show) or execute (run)",
+    )
+    pipe_sub = p_pipe.add_subparsers(dest="pipeline_command", required=True)
+
+    pm = pipe_sub.add_parser("matrix", help="print the Lab x Technique tick matrix")
+    pm.add_argument(
+        "--labs",
+        default=None,
+        help="comma-separated lab presets to display (overrides --group)",
+    )
+    pm.add_argument(
+        "--group",
+        choices=["all", *LAB_GROUPS],
+        default="frontier",
+        help="preset group when --labs is omitted (default: frontier; use 'all' for all 25 models)",
+    )
+    pm.add_argument("--format", choices=["table", "markdown", "json"], default="table")
+    pm.set_defaults(func=cmd_pipeline)
+
+    def _add_pipeline_spec_args(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument(
+            "--preset",
+            choices=list_presets(),
+            default="qwen4",
+            help="starting lab preset from the matrix",
+        )
+        parser.add_argument(
+            "--tick",
+            action="append",
+            default=[],
+            help="tick a technique on (e.g. --tick gdn_qsa --tick attnres --tick nvfp4)",
+        )
+        parser.add_argument(
+            "--untick",
+            action="append",
+            default=[],
+            help="untick a technique off (e.g. --untick moe --untick weight_qat)",
+        )
+        parser.add_argument("--d-model", type=int, default=256)
+        parser.add_argument("--num-layers", type=int, default=4)
+        parser.add_argument("--num-heads", type=int, default=4)
+        parser.add_argument("--context-length", type=int, default=256)
+        parser.add_argument("--hc-streams", type=int, default=4)
+        parser.add_argument("--n-experts", type=int, default=8)
+        parser.add_argument("--ngram-buckets", type=int, default=2048)
+        parser.add_argument("--mtp-depth", type=int, default=1)
+        parser.add_argument("--qsa-block", type=int, default=4)
+        parser.add_argument("--qsa-topk", type=int, default=16)
+        parser.add_argument("--qsa-window", type=int, default=8)
+        parser.add_argument("--qsa-index-heads", type=int, default=4)
+        parser.add_argument("--qsa-index-dim", type=int, default=32)
+        parser.add_argument("--qsa-indexer-fp8", action="store_true")
+        parser.add_argument("--qsa-kl-weight", type=float, default=0.05)
+
+    ps = pipe_sub.add_parser("show", help="show resolved techniques, GPTConfig, and stage plan")
+    _add_pipeline_spec_args(ps)
+    ps.add_argument("--vocab-size", type=int, default=1024)
+    ps.add_argument("--json", action="store_true")
+    ps.set_defaults(func=cmd_pipeline)
+
+    pr = pipe_sub.add_parser("run", help="run all ticked stages of the selected lab pipeline")
+    _add_pipeline_spec_args(pr)
+    pr.add_argument("--name", default=None, help="run directory under runs/ (default: preset name)")
+    pr.add_argument("--corpus", choices=CORPUS_NAMES, default="tinyshakespeare")
+    pr.add_argument("--pretrain-steps", type=int, default=200)
+    pr.add_argument("--indexer-steps", type=int, default=50)
+    pr.add_argument("--midtrain-steps", type=int, default=100)
+    pr.add_argument("--pretrain-lr", type=float, default=1e-3)
+    pr.add_argument("--indexer-lr", type=float, default=1e-3)
+    pr.add_argument("--midtrain-lr", type=float, default=3e-4)
+    pr.add_argument("--decay-frac", type=float, default=0.2)
+    pr.add_argument("--batch-size", type=int, default=16)
+    pr.add_argument("--grad-accum", type=int, default=1)
+    pr.add_argument("--eval-interval", type=int, default=50)
+    pr.add_argument("--bf16", action="store_true")
+    pr.add_argument("--seed", type=int, default=0)
+    pr.set_defaults(func=cmd_pipeline)
 
     return p
 

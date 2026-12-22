@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 424" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="minigpt-qwen4-title minigpt-qwen4-desc" id="minigpt-qwen4-root">
+<title id="minigpt-qwen4-title">minigpt toy Qwen 4 hybrid architecture and 3-stage training pipeline</title>
+<desc id="minigpt-qwen4-desc">Token ids are embedded and augmented at layer 2 by a gated Per-Layer N-gram Embedding with causal depthwise Conv1D, then pass through a 3:1 hybrid stack of three Gated DeltaNet layers and one Qwen Sparse Attention layer (4-token micro-block MQA indexer and NVFP4 KV cache QAT) paired with MoE FFN and 4-stream Gated Residual, ending in RMSNorm and the tied LM head. Underneath, dashed boxes show training-only stages: Stage 1 per-head Muon + WSD, Stage 2a frozen-backbone QSA indexer KL distillation, MTP head (t+2), and Stage 3 GSPO + OPD.</desc>
+<defs>
+<style>
+#minigpt-qwen4-root .n { fill: #1f2328; font-size: 12px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; text-anchor: middle; }
+#minigpt-qwen4-root .s { fill: #59636e; font-size: 9px; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; text-anchor: middle; }
+#minigpt-qwen4-root .leg { fill: #59636e; font-size: 9px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }
+#minigpt-qwen4-root .cap { fill: #59636e; font-size: 8px; font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.14em; }
+#minigpt-qwen4-root .mask { fill: #ffffff; }
+#minigpt-qwen4-root .region { fill: #1f2328; fill-opacity: 0.02; stroke: #1f2328; stroke-width: 0.8; stroke-opacity: 0.12; }
+#minigpt-qwen4-root .stage { fill: #ffffff; stroke: #1f2328; stroke-width: 1; }
+#minigpt-qwen4-root .acc { fill: #0969da; fill-opacity: 0.08; stroke: #0969da; stroke-width: 1; }
+#minigpt-qwen4-root .train { fill: #ffffff; stroke: #1f2328; stroke-width: 1; stroke-dasharray: 4 3; }
+#minigpt-qwen4-root .train-acc { fill: #0969da; fill-opacity: 0.06; stroke: #0969da; stroke-width: 1; stroke-dasharray: 4 3; }
+#minigpt-qwen4-root .data { fill: #1f2328; fill-opacity: 0.05; stroke: #59636e; stroke-width: 1; }
+#minigpt-qwen4-root .a { fill: none; stroke: #59636e; stroke-width: 1.2; marker-end: url(#minigpt-qwen4-arrow); }
+#minigpt-qwen4-root .aa { fill: none; stroke: #0969da; stroke-width: 1.2; marker-end: url(#minigpt-qwen4-arrow-accent); }
+#minigpt-qwen4-root .w { fill: none; stroke: #59636e; stroke-width: 1.2; }
+</style>
+<marker id="minigpt-qwen4-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#59636e"/></marker>
+<marker id="minigpt-qwen4-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0969da"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+
+<!-- 3:1 Hybrid region -->
+<rect class="region" x="280" y="28" width="416" height="206" rx="8"/>
+<text class="cap" x="488" y="46" text-anchor="middle">QWEN 4 · 3:1 HYBRID BLOCK (REPEATED N/4 TIMES)</text>
+
+<!-- Main forward arrows -->
+<path class="a" d="M 136,94 L 156,94"/>
+<path class="a" d="M 268,94 L 296,94"/>
+<path class="a" d="M 476,94 L 504,94"/>
+<path class="a" d="M 476,154 L 490,154 V 94 L 504,94"/>
+<path class="a" d="M 676,94 L 712,94"/>
+<path class="a" d="M 812,94 L 836,94"/>
+
+<!-- Residual wires inside hybrid block -->
+<path class="w" d="M 386,178 L 386,192"/>
+<path class="w" d="M 590,122 L 590,192"/>
+
+<!-- Training-only connectors -->
+<path class="aa" d="M 386,274 L 386,236"/>
+<path class="aa" d="M 602,274 L 602,236"/>
+<path class="a" d="M 762,122 L 762,274"/>
+
+<!-- Input & PLE -->
+<rect class="mask" x="40" y="66" width="96" height="56" rx="6"/>
+<rect class="data" x="40" y="66" width="96" height="56" rx="6"/>
+<text class="n" x="88" y="92">token ids</text>
+<text class="s" x="88" y="108">wte + RoPE</text>
+
+<rect class="mask" x="156" y="66" width="112" height="56" rx="6"/>
+<rect class="acc" x="156" y="66" width="112" height="56" rx="6"/>
+<text class="n" x="212" y="90">gated PLE</text>
+<text class="s" x="212" y="105">bi/tri + Conv1D</text>
+<text class="s" x="212" y="116">layer 2 inject</text>
+
+<!-- 3x Gated DeltaNet + 1x QSA -->
+<rect class="stage" x="296" y="64" width="180" height="52" rx="6"/>
+<text class="n" x="386" y="87">3× Gated DeltaNet</text>
+<text class="s" x="386" y="103">fixed-size linear state S</text>
+
+<rect class="mask" x="296" y="124" width="180" height="54" rx="6"/>
+<rect class="acc" x="296" y="124" width="180" height="54" rx="6"/>
+<text class="n" x="386" y="146">1× Qwen Sparse Attn</text>
+<text class="s" x="386" y="161">4-tok MQA indexer · top-k</text>
+<text class="s" x="386" y="172">QK-Norm · NVFP4 KV-QAT</text>
+
+<!-- MoE FFN -->
+<rect class="stage" x="504" y="66" width="172" height="56" rx="6"/>
+<text class="n" x="590" y="90">MoE FFN (SwiGLU)</text>
+<text class="s" x="590" y="106">top-k routed + shared</text>
+
+<!-- 4-stream Gated Residual -->
+<rect class="mask" x="296" y="192" width="380" height="32" rx="6"/>
+<rect class="acc" x="296" y="192" width="380" height="32" rx="6"/>
+<text class="n" x="486" y="212">4-stream Gated Residual (read/write bottleneck gates)</text>
+
+<!-- Output -->
+<rect class="mask" x="712" y="66" width="100" height="56" rx="6"/>
+<rect class="data" x="712" y="66" width="100" height="56" rx="6"/>
+<text class="n" x="762" y="92">RMSNorm</text>
+<text class="s" x="762" y="108">+ tied LM head</text>
+
+<rect class="mask" x="836" y="66" width="84" height="56" rx="6"/>
+<rect class="data" x="836" y="66" width="84" height="56" rx="6"/>
+<text class="n" x="878" y="92">logits</text>
+<text class="s" x="878" y="108">token t+1</text>
+
+<!-- Bottom training-only / multi-stage row -->
+<rect class="train" x="40" y="274" width="220" height="58" rx="6"/>
+<text class="n" x="150" y="299">Stage 1 · Per-Head Muon</text>
+<text class="s" x="150" y="315">WSD · fused QKV split · dense</text>
+
+<rect class="train-acc" x="284" y="274" width="204" height="58" rx="6"/>
+<text class="n" x="386" y="299">Stage 2a · QSA KL Distill</text>
+<text class="s" x="386" y="315">freeze backbone · KL to dense</text>
+
+<rect class="train-acc" x="512" y="274" width="180" height="58" rx="6"/>
+<text class="n" x="602" y="299">Stage 2b · Sparse + QAT</text>
+<text class="s" x="602" y="315">unfreeze · NVFP4 KV · WSD</text>
+
+<rect class="train" x="716" y="274" width="204" height="58" rx="6"/>
+<text class="n" x="818" y="299">MTP + Stage 3 RL/OPD</text>
+<text class="s" x="818" y="315">t+2 draft · GSPO · OPD</text>
+
+<path class="a" d="M 260,303 L 284,303"/>
+<path class="aa" d="M 488,303 L 512,303"/>
+<path class="a" d="M 692,303 L 716,303"/>
+
+<!-- Legend -->
+<line x1="40" y1="364" x2="920" y2="364" stroke="#1f2328" stroke-width="0.8" stroke-opacity="0.10"/>
+<text class="cap" x="40" y="390">LEGEND</text>
+<rect class="data" x="116" y="380" width="24" height="12" rx="2"/>
+<text class="leg" x="148" y="389">shared backbone</text>
+<rect class="acc" x="268" y="380" width="24" height="12" rx="2"/>
+<text class="leg" x="300" y="389">Qwen 4 module (QSA, gated PLE, 4-stream GR)</text>
+<rect class="train-acc" x="564" y="380" width="24" height="12" rx="2"/>
+<text class="leg" x="596" y="389">training-only stage (2a KL distill, 2b sparse+QAT, MTP)</text>
+</svg>

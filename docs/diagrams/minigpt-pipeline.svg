@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 960 316" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="minigpt-pipeline-title minigpt-pipeline-desc" id="minigpt-pipeline-root">
-<title id="minigpt-pipeline-title">minigpt chat pipeline</title>
-<desc id="minigpt-pipeline-desc">Pretraining on tiny-Shakespeare or a TinyStories slice (dense or toy DeepSeek-V4, AdamW or Muon) feeds the spam classifier, continued pretraining on a new domain with replay of the old corpus, and SFT on 900 Alpaca rows; the SFT model samples 300 rejected answers for DPO and also starts Constitutional AI (judge critique and revision, then DPO on judge preference labels); eval scores SFT and DPO.</desc>
+<svg viewBox="0 0 960 332" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="minigpt-pipeline-title minigpt-pipeline-desc" id="minigpt-pipeline-root">
+<title id="minigpt-pipeline-title">minigpt training and post-training pipeline</title>
+<desc id="minigpt-pipeline-desc">Pretraining on tiny-Shakespeare, TinyStories, or chatmix (25 SOTA presets in the pipeline matrix, Muon or AdamW, cosine or WSD) feeds optional mid-training (QSA indexer KL distillation, sparse adaptation, and NVFP4 or int4 QAT), continued pretraining with replay, spam classification, and SFT; SFT feeds DPO, RL (GRPO, GSPO, DAPO, CISPO) + OPD, and Constitutional AI (SL critique/revise then RL preference tuning), all scored by eval.</desc>
 <defs>
 <style>
 #minigpt-pipeline-root .n { fill: #1f2328; font-size: 12px; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; text-anchor: middle; }
@@ -10,6 +10,7 @@
 #minigpt-pipeline-root .leg { fill: #59636e; font-size: 9px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif; }
 #minigpt-pipeline-root .mask { fill: #ffffff; }
 #minigpt-pipeline-root .stage { fill: #ffffff; stroke: #1f2328; stroke-width: 1; }
+#minigpt-pipeline-root .opt { fill: #0969da; fill-opacity: 0.06; stroke: #0969da; stroke-width: 1; stroke-dasharray: 4 3; }
 #minigpt-pipeline-root .data { fill: #1f2328; fill-opacity: 0.05; stroke: #59636e; stroke-width: 1; }
 #minigpt-pipeline-root .acc { fill: #0969da; fill-opacity: 0.08; stroke: #0969da; stroke-width: 1; }
 #minigpt-pipeline-root .a { fill: none; stroke: #59636e; stroke-width: 1.2; marker-end: url(#minigpt-pipeline-arrow); }
@@ -19,57 +20,81 @@
 <marker id="minigpt-pipeline-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0969da"/></marker>
 </defs>
 <rect width="100%" height="100%" fill="#ffffff"/>
-<path class="a" d="M 160,76 L 192,76"/>
-<path class="a" d="M 312,76 L 344,76"/>
-<path class="a" d="M 464,76 L 496,76"/>
-<path class="aa" d="M 616,76 L 648,76"/>
-<path class="a" d="M 768,76 L 800,76"/>
-<path class="a" d="M 252,104 L 252,168"/>
-<path class="a" d="M 424,104 V 136 Q 424,144 432,144 H 852 Q 860,144 860,136 V 104"/>
-<path class="a" d="M 222,104 V 136 Q 222,144 214,144 H 108 Q 100,144 100,152 V 168"/>
-<path class="a" d="M 384,104 L 384,168"/>
-<path class="aa" d="M 464,196 L 496,196"/>
-<rect class="mask" x="602" y="126" width="60" height="12" rx="2"/>
-<text class="lbl" x="632" y="135">SFT SCORED</text>
-<rect class="mask" x="40" y="48" width="120" height="56" rx="6"/>
-<rect class="data" x="40" y="48" width="120" height="56" rx="6"/>
-<text class="n" x="100" y="74">Shakespeare</text>
-<text class="s" x="100" y="90">or TinyStories 50 MB</text>
-<rect class="stage" x="192" y="48" width="120" height="56" rx="6"/>
-<text class="n" x="252" y="74">pretrain</text>
-<text class="s" x="252" y="90">dense or V4, Muon</text>
-<rect class="stage" x="344" y="48" width="120" height="56" rx="6"/>
-<text class="n" x="404" y="74">SFT</text>
-<text class="s" x="404" y="90">Alpaca, 900 rows</text>
+
+<!-- Top row connectors -->
+<path class="a" d="M 152,76 L 180,76"/>
+<path class="aa" d="M 304,76 L 332,76"/>
+<path class="a" d="M 468,76 L 496,76"/>
+<path class="aa" d="M 616,76 L 644,76"/>
+<path class="a" d="M 784,76 L 812,76"/>
+
+<!-- Branch connectors -->
+<path class="a" d="M 218,104 V 136 Q 218,144 210,144 H 104 Q 96,144 96,152 V 176"/>
+<path class="a" d="M 242,104 L 242,176"/>
+<path class="a" d="M 556,104 L 556,176"/>
+<path class="aa" d="M 616,204 L 644,204"/>
+<path class="a" d="M 784,204 H 858 Q 866,204 866,196 V 104"/>
+
+<!-- SFT scored bypass -->
+<path class="a" d="M 580,104 V 136 Q 580,144 588,144 H 844 Q 852,144 852,136 V 104"/>
+<rect class="mask" x="684" y="137" width="66" height="13" rx="2"/>
+<text class="lbl" x="717" y="146">SFT SCORED</text>
+
+<!-- Top row boxes -->
+<rect class="mask" x="40" y="48" width="112" height="56" rx="6"/>
+<rect class="data" x="40" y="48" width="112" height="56" rx="6"/>
+<text class="n" x="96" y="74">Corpora</text>
+<text class="s" x="96" y="90">Shak · TS · mix</text>
+
+<rect class="stage" x="180" y="48" width="124" height="56" rx="6"/>
+<text class="n" x="242" y="74">pretrain</text>
+<text class="s" x="242" y="90">25 presets · Muon</text>
+
+<rect class="mask" x="332" y="48" width="136" height="56" rx="6"/>
+<rect class="opt" x="332" y="48" width="136" height="56" rx="6"/>
+<text class="n" x="400" y="74">mid-train</text>
+<text class="s" x="400" y="90">QSA KL · NVFP4/int4</text>
+
 <rect class="stage" x="496" y="48" width="120" height="56" rx="6"/>
-<text class="n" x="556" y="74">300 samples</text>
-<text class="s" x="556" y="90">rejected answers</text>
-<rect class="mask" x="648" y="48" width="120" height="56" rx="6"/>
-<rect class="acc" x="648" y="48" width="120" height="56" rx="6"/>
-<text class="n" x="708" y="74">DPO</text>
-<text class="s" x="708" y="90">vs frozen SFT ref</text>
-<rect class="stage" x="800" y="48" width="120" height="56" rx="6"/>
-<text class="n" x="860" y="74">eval</text>
-<text class="s" x="860" y="90">ppl·EM·F1·judge</text>
-<rect class="stage" x="40" y="168" width="120" height="56" rx="6"/>
-<text class="n" x="100" y="194">CPT + replay</text>
-<text class="s" x="100" y="210">old corpus mixed in</text>
-<rect class="stage" x="192" y="168" width="120" height="56" rx="6"/>
-<text class="n" x="252" y="194">spam classifier</text>
-<text class="s" x="252" y="210">SMS Spam</text>
-<rect class="stage" x="344" y="168" width="120" height="56" rx="6"/>
-<text class="n" x="404" y="194">CAI: SL</text>
-<text class="s" x="404" y="210">critique + revise</text>
-<rect class="mask" x="496" y="168" width="120" height="56" rx="6"/>
-<rect class="acc" x="496" y="168" width="120" height="56" rx="6"/>
-<text class="n" x="556" y="194">CAI: RL</text>
-<text class="s" x="556" y="210">DPO on judge A/B</text>
-<line x1="40" y1="260" x2="920" y2="260" stroke="#1f2328" stroke-width="0.8" stroke-opacity="0.10"/>
-<text x="40" y="280" fill="#59636e" font-size="8" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" letter-spacing="0.14em">LEGEND</text>
-<rect class="data" x="120" y="272" width="24" height="12" rx="2"/>
-<text class="leg" x="152" y="281">data</text>
-<rect class="stage" x="320" y="272" width="24" height="12" rx="2"/>
-<text class="leg" x="352" y="281">stage</text>
-<rect class="acc" x="520" y="272" width="24" height="12" rx="2"/>
-<text class="leg" x="552" y="281">preference tuning</text>
+<text class="n" x="556" y="74">SFT</text>
+<text class="s" x="556" y="90">Alpaca · Dolly · CoT</text>
+
+<rect class="mask" x="644" y="48" width="140" height="56" rx="6"/>
+<rect class="acc" x="644" y="48" width="140" height="56" rx="6"/>
+<text class="n" x="714" y="74">RL / DPO / OPD</text>
+<text class="s" x="714" y="90">GSPO·DAPO·GRPO·CISPO</text>
+
+<rect class="stage" x="812" y="48" width="108" height="56" rx="6"/>
+<text class="n" x="866" y="74">eval</text>
+<text class="s" x="866" y="90">ppl·EM·F1·judge</text>
+
+<!-- Bottom row branches -->
+<rect class="stage" x="40" y="176" width="112" height="56" rx="6"/>
+<text class="n" x="96" y="202">CPT + replay</text>
+<text class="s" x="96" y="218">domain adapt</text>
+
+<rect class="stage" x="180" y="176" width="124" height="56" rx="6"/>
+<text class="n" x="242" y="202">spam classifier</text>
+<text class="s" x="242" y="218">SMS Spam head</text>
+
+<rect class="stage" x="496" y="176" width="120" height="56" rx="6"/>
+<text class="n" x="556" y="202">CAI: SL</text>
+<text class="s" x="556" y="218">critique + revise</text>
+
+<rect class="mask" x="644" y="176" width="140" height="56" rx="6"/>
+<rect class="acc" x="644" y="176" width="140" height="56" rx="6"/>
+<text class="n" x="714" y="202">CAI: RL + guard</text>
+<text class="s" x="714" y="218">judge A/B · probe</text>
+
+<!-- Legend -->
+<line x1="40" y1="274" x2="920" y2="274" stroke="#1f2328" stroke-width="0.8" stroke-opacity="0.10"/>
+<text x="40" y="298" fill="#59636e" font-size="8" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" letter-spacing="0.14em">LEGEND</text>
+<rect class="data" x="116" y="288" width="24" height="12" rx="2"/>
+<text class="leg" x="148" y="297">data</text>
+<rect class="stage" x="220" y="288" width="24" height="12" rx="2"/>
+<text class="leg" x="252" y="297">stage</text>
+<rect class="opt" x="328" y="288" width="24" height="12" rx="2"/>
+<text class="leg" x="360" y="297">optional mid-train (QSA KL / QAT)</text>
+<rect class="acc" x="564" y="288" width="24" height="12" rx="2"/>
+<text class="leg" x="596" y="297">alignment, RL &amp; distillation</text>
 </svg>

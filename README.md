@@ -20,7 +20,8 @@ Each stage of a modern LM pipeline is shown as a small, testable module:
 | Tokenizer | `bpe.py` | byte-level BPE trainer/encoder/decoder, GPT-2 pre-tokenisation regex, JSON save/load, special tokens |
 | Data | `data.py` | sliding-window `(x, y)` next-token dataset |
 | Model | `model.py` | token + learned position embeddings (or RoPE via `--pos-encoding rope`), own causal MHA (optional `F.scaled_dot_product_attention`), pre-LN blocks, GELU MLP, weight-tied head, `generate(temperature, top_k)` with a per-layer KV cache (O(T) per new token instead of O(T²); falls back to crop-and-recompute past the context length). Optional modern block: `--norm rmsnorm`, `--mlp-type swiglu`, grouped-query attention via `--num-kv-heads` |
-| Training | `train.py`, `distributed.py`, `manifest.py` | AdamW or Muon, warmup + cosine LR, gradient accumulation or DDP, fp32/bf16/fp16, optional compile/profiler, atomic best/latest checkpoints, exact CPU/CUDA resume with seeded data order and run manifests |
+| Training | `train.py`, `distributed.py`, `manifest.py` | AdamW or Muon, warmup + cosine/WSD LR, gradient accumulation or DDP, fp32/bf16/fp16, optional compile/profiler, atomic best/latest checkpoints, exact CPU/CUDA resume with seeded data order and run manifests |
+| Pipeline matrix | `pipelines/matrix.py`, `pipelines/stages.py`, `qsa.py` | Declarative Lab × Technique tick matrix (`qwen4`, `kimi_k2`, `kimi_k3`, `deepseek_v4`, `glm5`, `gemma4`, `minimax`, `speedrun`, `baseline`) with `--tick`/`--untick` mixing, unified multi-stage runner (pretrain → QSA indexer KL distillation → sparse adaptation + NVFP4/FP8/int4 QAT), gated/Conv1D PLE |
 | Pretrained | `pretrained.py` | HF GPT-2 124M safetensors → `GPTConfig(50257, 1024, 768, 12, 12)`, Conv1D transposes |
 | Classifier | `finetune_cls.py` | head swap to 2 classes; train last block + final LN + head on UCI SMS Spam (balanced, 70/10/20) |
 | SFT | `sft.py` | Alpaca prompt template, prompt tokens masked with `-100` |
@@ -37,7 +38,11 @@ Each stage of a modern LM pipeline is shown as a small, testable module:
 
 ![minigpt model architecture: BPE, embeddings, N pre-LN blocks, final LayerNorm, tied LM head; spam head on the last non-pad token](docs/diagrams/minigpt-model.svg)
 
-![minigpt chat pipeline: pretrain, spam classifier, SFT, DPO on 300 sampled rejected answers, Constitutional AI (critique and revise, then DPO on judge labels), eval of SFT and DPO](docs/diagrams/minigpt-pipeline.svg)
+![minigpt training and post-training pipeline: pretrain with 25 SOTA presets, optional QSA KL distillation and NVFP4/int4 QAT mid-training, SFT, DPO/RL/OPD, Constitutional AI, and eval](docs/diagrams/minigpt-pipeline.svg)
+
+![minigpt Lab x Technique training pipeline matrix across frontier SOTA presets and unified 4-stage runner](docs/diagrams/minigpt-pipeline-matrix.svg)
+
+![minigpt toy Qwen 4 hybrid architecture (3:1 GDN:QSA, gated PLE, 4-stream Gated Residual, MoE) and 3-stage training pipeline](docs/diagrams/minigpt-qwen4.svg)
 
 ## Data and licences
 
@@ -73,7 +78,10 @@ uv run minigpt cai-data --stage rl && uv run minigpt cai-train --stage rl
 uv run minigpt eval
 uv run minigpt eval --n 100 --paired-vs sft --checkpoints sft=runs/sft/ckpt.pt,dpo=runs/dpo/ckpt.pt
 uv run minigpt reason-pretrain && uv run minigpt reason-sft && uv run minigpt reason-eval   # addition base model, runs/reason_*
-uv run minigpt grpo                                # GRPO from runs/reason_sft, writes runs/grpo
+uv run minigpt grpo                                # GRPO/GSPO from runs/reason_sft, writes runs/grpo
+uv run minigpt pipeline matrix                     # show Lab x Technique tick matrix (Qwen 4, Kimi K2/K3, DeepSeek V4, GLM-5, Gemma 4, ...)
+uv run minigpt pipeline run --preset qwen4         # run any lab preset (or mix with --tick / --untick)
+uv run minigpt qsa-distill --init runs/pretrain/ckpt.pt --sparse-steps 200   # upgrade a dense/GDN checkpoint to QSA
 uv run minigpt hack-demo                           # GRPO against a hackable grader + CoT monitor
 ```
 

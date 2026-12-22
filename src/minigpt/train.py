@@ -190,7 +190,7 @@ def configure_optimizers(
         if not param.requires_grad:
             continue
         hidden = param.dim() == 2 and id(param) not in embeddings
-        keys = ("head", "router", "hc_", "loop_", "ab_proj")
+        keys = ("head", "router", "hc_", "loop_", "ab_proj", "qsa_indexer_", "ngram.")
         hidden = hidden and not any(key in name for key in keys)
         if optim == "muon" and hidden and per_head and name.endswith("attn.c_attn.weight"):
             split_params.append(param)
@@ -742,10 +742,12 @@ def train(
         ddp = DDP(
             train_module,
             device_ids=ids,
-            # MTP modules and MoE experts that get no tokens leave parameters without gradient.
+            # MTP modules, MoE experts, and QSA indexers (in dense stage) may have unused params.
             # MoE then also syncs every micro-batch: DDP skips the reduction of a parameter unused
             # in the last micro-batch, which would leave its accumulated gradient rank-local.
-            find_unused_parameters=bool(cfg.mtp_depth or cfg.n_experts),
+            find_unused_parameters=bool(
+                cfg.mtp_depth or cfg.n_experts or cfg.attn_type in ("qsa", "gdn_qsa")
+            ),
             broadcast_buffers=False,  # MoE route_bias is averaged below instead of overwritten
         )
         train_module = ddp
