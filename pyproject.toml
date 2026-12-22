@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "minigpt"
+name = "minillm"
 version = "0.1.0"
-description = "GPT from scratch: byte-level BPE, transformer model, pretraining, fine-tuning, SFT, and DPO"
+description = "miniLLM: modular toy-scale LLM training, architectures, post-training, RL, and evaluation from scratch"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Tien-Dat Le" }]
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/d41sys/minigpt"
+Repository = "https://github.com/d41sys/minillm"
 
 [project.optional-dependencies]
 hf = [
@@ -28,7 +28,7 @@ test = [
 ]
 
 [project.scripts]
-minigpt = "minigpt.cli:main"
+minillm = "minillm.cli:main"
 
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]

@@ -1,11 +1,15 @@
-# minigpt — GPT from scratch
+# minillm — Modular LLM Training & RL Lab from Scratch
 
-[![CI](https://github.com/d41sys/minigpt/actions/workflows/ci.yml/badge.svg)](https://github.com/d41sys/minigpt/actions/workflows/ci.yml)
+[![CI](https://github.com/d41sys/minillm/actions/workflows/ci.yml/badge.svg)](https://github.com/d41sys/minillm/actions/workflows/ci.yml)
 
-A small GPT built step by step in PyTorch: a byte-level BPE tokenizer, the
-transformer, pretraining, loading real GPT-2 weights, classifier fine-tuning, SFT
-and DPO. Only `torch.nn` primitives are used (Linear, Embedding, LayerNorm). The
-tokenizer, attention, training loop, loss masking and DPO loss are all written here.
+A modular toy-scale LLM lab built step by step in PyTorch (`minillm`, formerly `minigpt`):
+byte-level BPE, multiple modern Transformer & hybrid architectures (GPT-2, Llama/GQA,
+DeepSeek-V4 MoE/CSA/mHC, Qwen4 GDN/QSA, Kimi Muon/QK-Clip, Gemma 4, Diffusion LM),
+pretraining, loading GPT-2 weights, classifier fine-tuning, SFT, DPO, RLHF/PPO, GRPO,
+OPD, Constitutional AI, quantization, and serving harnesses.
+
+> **New here? Start with the [Study Guide (`docs/STUDY_GUIDE.md`)](docs/STUDY_GUIDE.md)** for the
+> recommended file-by-file reading order and ready-to-run commands to train different LLM architectures.
 
 This is a personal playground for training small language models and learning how they are
 trained, with ideas taken from labs and open-source projects around the world. Everything here
@@ -17,22 +21,24 @@ Each stage of a modern LM pipeline is shown as a small, testable module:
 
 | Stage | Module | What it shows |
 |---|---|---|
-| Tokenizer | `bpe.py` | byte-level BPE trainer/encoder/decoder, GPT-2 pre-tokenisation regex, JSON save/load, special tokens |
-| Data | `data.py` | sliding-window `(x, y)` next-token dataset |
-| Model | `model.py` | token + learned position embeddings (or RoPE via `--pos-encoding rope`), own causal MHA (optional `F.scaled_dot_product_attention`), pre-LN blocks, GELU MLP, weight-tied head, `generate(temperature, top_k)` with a per-layer KV cache (O(T) per new token instead of O(T²); falls back to crop-and-recompute past the context length). Optional modern block: `--norm rmsnorm`, `--mlp-type swiglu`, grouped-query attention via `--num-kv-heads` |
-| Training | `train.py`, `distributed.py`, `manifest.py` | AdamW or Muon, warmup + cosine/WSD LR, gradient accumulation or DDP, fp32/bf16/fp16, optional compile/profiler, atomic best/latest checkpoints, exact CPU/CUDA resume with seeded data order and run manifests |
-| Pipeline matrix | `pipelines/matrix.py`, `pipelines/stages.py`, `qsa.py` | Declarative Lab × Technique tick matrix (`qwen4`, `kimi_k2`, `kimi_k3`, `deepseek_v4`, `glm5`, `gemma4`, `minimax`, `speedrun`, `baseline`) with `--tick`/`--untick` mixing, unified multi-stage runner (pretrain → QSA indexer KL distillation → sparse adaptation + NVFP4/FP8/int4 QAT), gated/Conv1D PLE |
-| Pretrained | `pretrained.py` | HF GPT-2 124M safetensors → `GPTConfig(50257, 1024, 768, 12, 12)`, Conv1D transposes |
-| Classifier | `finetune_cls.py` | head swap to 2 classes; train last block + final LN + head on UCI SMS Spam (balanced, 70/10/20) |
-| SFT | `sft.py` | Alpaca prompt template, prompt tokens masked with `-100` |
-| DPO | `dpo.py` | DPO loss (β = 0.1) against a frozen reference; pairs = dataset answer (chosen) vs SFT sample (rejected) |
-| Constitutional AI | `cai.py` | judge-LLM critique/revise (SL) and A/B preference labels (RL) under random constitution principles; Ollama judge behind an injectable `ChatJudge` protocol |
-| Reasoning tasks | `reason.py` | verifiable `a+b` / `a-b` tasks with column `<think>` traces, program-checked rewards, rollout and log-prob helpers, greedy eval per digit count |
-| GRPO | `grpo.py` | group-relative advantages, PPO clip, k3 KL to the SFT reference; Dr. GRPO, V3.2 unbiased KL, batch fill and effort-conditioned length-penalty options |
-| OPD | `opd.py` | full-vocabulary reverse-KL on-policy distillation, one teacher per operator |
-| CoT monitor | `monitor.py` | lenient grader that can be hacked and a monitor that flags traces whose work disagrees with the answer |
-| RLHF | `rlhf.py` | Bradley-Terry reward model on the policy's own samples, PPO with GAE and a per-token KL penalty |
-| Eval | `evaluate.py`, `stats.py`, `leaderboard.py` | perplexity, exact match, token F1, likelihood ranking and judges; item-aligned paired benchmark differences with SE/CI/MDE; fixed-text UTF-8 bits per byte and a provenance ledger |
+| Tokenizer | `minillm/data/bpe.py` | byte-level BPE trainer/encoder/decoder, GPT-2 pre-tokenisation regex, JSON save/load, special tokens |
+| Data & Hygiene | `minillm/data/dataset.py`, `hygiene.py` | sliding-window `(x, y)` next-token dataset, dedup & benchmark contamination checks |
+| Model Core | `minillm/models/{config,attention,moe,model}.py` | `LLMConfig` & `LLMModel`: RoPE, RMSNorm, SwiGLU/ReLU², MHA/GQA/CSA/GDN/QSA/Differential, Sparse MoE, mHC/Gated/AttnRes residuals, MTP head, KV cache |
+| Training | `minillm/train/{train,optim,checkpoint,distributed}.py` | `AdamW` / `Muon`, warmup + cosine/WSD LR, gradient accumulation or DDP, bf16/fp16, `torch.compile`/profiler, atomic checkpoints, exact resume |
+| Pipeline matrix | `minillm/pipelines/{matrix,stages}.py`, `models/qsa.py` | Declarative Lab × Technique tick matrix (`qwen4`, `kimi_k2`, `kimi_k3`, `deepseek_v4`, `glm5`, `gemma4`, `minimax`, `speedrun`, `baseline`) with `--tick`/`--untick` mixing |
+| Pretrained | `minillm/train/pretrained.py` | HF GPT-2 124M safetensors → `LLMConfig(50257, 1024, 768, 12, 12)`, Conv1D transposes |
+| Classifier | `minillm/posttrain/finetune_cls.py` | head swap to 2 classes (`LLMForClassification`) on UCI SMS Spam |
+| SFT | `minillm/posttrain/sft.py` | Alpaca/Dolly prompt template, prompt tokens masked with `-100` |
+| DPO | `minillm/posttrain/dpo.py` | DPO loss (β = 0.1) against a frozen reference |
+| Constitutional AI | `minillm/posttrain/cai.py` | judge-LLM critique/revise (SL) and A/B preference labels (RL) |
+| Reasoning & Coding | `minillm/posttrain/{reason,coding,tools}.py` | verifiable `a+b`/`a-b`, sandboxed coding, and tool-use tasks with `<think>` traces |
+| GRPO | `minillm/posttrain/grpo.py` | group-relative advantages, PPO clip, Dr. GRPO, V3.2 unbiased KL, effort length penalty |
+| OPD | `minillm/posttrain/opd.py` | full-vocabulary reverse-KL on-policy distillation |
+| CoT monitor | `minillm/posttrain/monitor.py` | lenient hackable grader + monitor flagging mismatched traces |
+| RLHF | `minillm/posttrain/rlhf.py` | Bradley-Terry reward model + PPO with GAE and per-token KL penalty |
+| Eval & Stats | `minillm/eval/{evaluate,stats,leaderboard,experiment}.py` | perplexity, F1, judges, paired bootstrap CI/MDE, UTF-8 bits-per-byte leaderboard, auto-experiment loop |
+| Serving | `minillm/serving/{inference,engine,benchmark}.py` | batched generation, speculative MTP decoding, TTFT/TPOT serving benchmark harness |
+| CLI | `minillm/cli/{parser,app}.py` | lightweight `argparse` parser (`minillm --help`) + lazy-loaded command handlers |
 
 ## Architecture
 
@@ -65,24 +71,24 @@ Datasets are downloaded at run time from their sources. The only redistributed d
 Run from the repo root. Downloads go to `data/raw/`, outputs to `runs/` (both gitignored).
 
 ```bash
-uv run minigpt train-tokenizer                     # BPE, vocab 1024, on tiny-Shakespeare
-uv run minigpt pretrain --steps 2000              # random-offset windows; --sampling aligned = old recipe
-uv run minigpt pretrain --batch-size 16 --grad-accum 2 --bf16   # 2 micro-batches of 16 per step; bf16 autocast, no GradScaler
-uv run minigpt pretrain-eval                       # val-half and test-half loss of runs/pretrain/ckpt.pt
-uv run minigpt generate --prompt "ROMEO:"
-uv run minigpt data spam && uv run minigpt finetune-cls
-uv run minigpt data alpaca && uv run minigpt sft
-uv run minigpt dpo
-uv run minigpt cai-data --stage sl && uv run minigpt cai-train --stage sl   # Constitutional AI (judge on :11434)
-uv run minigpt cai-data --stage rl && uv run minigpt cai-train --stage rl
-uv run minigpt eval
-uv run minigpt eval --n 100 --paired-vs sft --checkpoints sft=runs/sft/ckpt.pt,dpo=runs/dpo/ckpt.pt
-uv run minigpt reason-pretrain && uv run minigpt reason-sft && uv run minigpt reason-eval   # addition base model, runs/reason_*
-uv run minigpt grpo                                # GRPO/GSPO from runs/reason_sft, writes runs/grpo
-uv run minigpt pipeline matrix                     # show Lab x Technique tick matrix (Qwen 4, Kimi K2/K3, DeepSeek V4, GLM-5, Gemma 4, ...)
-uv run minigpt pipeline run --preset qwen4         # run any lab preset (or mix with --tick / --untick)
-uv run minigpt qsa-distill --init runs/pretrain/ckpt.pt --sparse-steps 200   # upgrade a dense/GDN checkpoint to QSA
-uv run minigpt hack-demo                           # GRPO against a hackable grader + CoT monitor
+uv run minillm train-tokenizer                     # BPE, vocab 1024, on tiny-Shakespeare
+uv run minillm pretrain --steps 2000              # random-offset windows; --sampling aligned = old recipe
+uv run minillm pretrain --batch-size 16 --grad-accum 2 --bf16   # 2 micro-batches of 16 per step; bf16 autocast, no GradScaler
+uv run minillm pretrain-eval                       # val-half and test-half loss of runs/pretrain/ckpt.pt
+uv run minillm generate --prompt "ROMEO:"
+uv run minillm data spam && uv run minillm finetune-cls
+uv run minillm data alpaca && uv run minillm sft
+uv run minillm dpo
+uv run minillm cai-data --stage sl && uv run minillm cai-train --stage sl   # Constitutional AI (judge on :11434)
+uv run minillm cai-data --stage rl && uv run minillm cai-train --stage rl
+uv run minillm eval
+uv run minillm eval --n 100 --paired-vs sft --checkpoints sft=runs/sft/ckpt.pt,dpo=runs/dpo/ckpt.pt
+uv run minillm reason-pretrain && uv run minillm reason-sft && uv run minillm reason-eval   # addition base model, runs/reason_*
+uv run minillm grpo                                # GRPO/GSPO from runs/reason_sft, writes runs/grpo
+uv run minillm pipeline matrix                     # show Lab x Technique tick matrix (Qwen 4, Kimi K2/K3, DeepSeek V4, GLM-5, Gemma 4, ...)
+uv run minillm pipeline run --preset qwen4         # run any lab preset (or mix with --tick / --untick)
+uv run minillm qsa-distill --init runs/pretrain/ckpt.pt --sparse-steps 200   # upgrade a dense/GDN checkpoint to QSA
+uv run minillm hack-demo                           # GRPO against a hackable grader + CoT monitor
 ```
 
 Tests: `uv run pytest -q` (CI runs ruff, mypy and pytest on pushes to `main` and on every PR). Release: push a tag `vX.Y.Z` matching `pyproject.toml`'s version; CI reruns, then the wheel and sdist are attached to a GitHub Release. The GPT-2 parity test

@@ -299,7 +299,7 @@ wheels = [
 ]
 
 [[package]]
-name = "minigpt"
+name = "minillm"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
