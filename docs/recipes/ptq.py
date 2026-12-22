@@ -23,7 +23,6 @@ import time
 from pathlib import Path
 
 import torch
-
 from minigpt.bpe import BPETokenizer
 from minigpt.leaderboard import append_record, git_commit, score_text
 from minigpt.manifest import file_sha256

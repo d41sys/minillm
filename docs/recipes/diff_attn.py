@@ -15,7 +15,6 @@ from typing import Any
 import torch
 import torch.nn.functional as F
 from arch_exp import CONTEXT, Corpus, contrast, load_corpus, paired_values, run_study
-
 from minigpt.leaderboard import score_text
 from minigpt.model import GPTModel
 from minigpt.train import get_device

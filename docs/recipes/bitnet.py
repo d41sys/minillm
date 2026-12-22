@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from arch_exp import contrast, load_corpus, paired_values, read_ledger, run_study
-
 from minigpt.model import GPTModel
 from minigpt.quantization import quant_stats
 

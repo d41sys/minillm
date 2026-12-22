@@ -16,7 +16,6 @@ from dataclasses import asdict
 from pathlib import Path
 
 import torch
-
 from minigpt.bpe import BPETokenizer
 from minigpt.inference import benchmark_batches, benchmark_speculative
 from minigpt.model import load_continued

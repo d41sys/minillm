@@ -14,7 +14,6 @@ import sys
 from pathlib import Path
 
 import torch
-
 from minigpt.prm import load_samples, score_samples
 from minigpt.reason import accuracy_reward, format_reward, reasoning_tokenizer
 from minigpt.rlhf import load_reward_model

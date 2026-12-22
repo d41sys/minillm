@@ -27,7 +27,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
 from minigpt.bpe import BPETokenizer
 from minigpt.cli import TOKENIZER_PATH, seed_everything, tinystories_splits
 from minigpt.data import create_dataloader, split_val_test

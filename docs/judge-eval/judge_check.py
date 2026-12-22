@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-
 from minigpt.cli import SFT_HELDOUT, load_alpaca
 from minigpt.evaluate import OllamaJudge
 
