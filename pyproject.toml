@@ -11,7 +11,7 @@ license = "MIT"
 authors = [{ name = "Tien-Dat Le" }]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "torch>=2.4",
+    "torch>=2.16.0",
     "numpy",
 ]
 
@@ -39,7 +39,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = ["pytest>=8", "ruff>=0.17.8", "mypy>=2.5.0"]
 
 [tool.ruff]
 line-length = 100
